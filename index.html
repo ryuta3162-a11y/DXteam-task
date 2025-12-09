@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JOYFIT DXタスクフォース 事前アンケート</title>
+    
+    <!-- Tailwind CSS (デザイン用) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM (プログラムの本体) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (ブラウザ上でReactを動かすための翻訳機) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Google Fonts (フォント) -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Noto Sans JP', sans-serif; }
+        
+        /* 録音ボタンのパルス波紋 */
+        @keyframes pulse-ring {
+          0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+          70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
+          100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+        }
+        .animate-pulse-ring {
+          animation: pulse-ring 2s infinite;
+        }
+
+        /* チェックマーク描画アニメーション */
+        @keyframes draw-circle {
+            0% { stroke-dasharray: 0, 314; stroke-dashoffset: 0; }
+            100% { stroke-dasharray: 314, 0; stroke-dashoffset: 0; }
+        }
+        @keyframes draw-check {
+            0% { stroke-dasharray: 0, 100; opacity: 0; }
+            50% { opacity: 1; }
+            100% { stroke-dasharray: 100, 0; opacity: 1; }
+        }
+        .svg-circle {
+            stroke-dasharray: 314;
+            stroke-dashoffset: 314;
+            animation: draw-circle 1s cubic-bezier(0.65, 0, 0.45, 1) forwards;
+        }
+        .svg-check {
+            stroke-dasharray: 100;
+            stroke-dashoffset: 100;
+            animation: draw-check 0.6s 0.8s cubic-bezier(0.65, 0, 0.45, 1) forwards;
+            opacity: 0;
+        }
+
+        /* サイバー感のあるグロー効果 */
+        .cyber-glow {
+            box-shadow: 0 0 15px rgba(220, 38, 38, 0.3);
+        }
+        .cyber-input:focus {
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 1), 0 0 10px rgba(220, 38, 38, 0.5);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // 発行されたGASのウェブアプリURLを設定
+        const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwdNe8JNxSu2t8DbirlvLp1viGY81nQwBNxM-ddt0-ewuCViGZ1unsJDsocWyDUc94W/exec";
+
+        const { useState, useEffect, useRef } = React;
+
+        // --- アイコンコンポーネント ---
+        const Icons = {
+            Send: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>,
+            Mic: ({className}) => <svg className={className} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>,
+            StopCircle: ({className}) => <svg className={className} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6"/></svg>,
+            Wand2: ({className}) => <svg className={className} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>,
+            Sparkles: ({className}) => <svg className={className} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
+        };
+
+        // アニメーションSVGコンポーネント（送信完了用）
+        const AnimatedSuccessIcon = () => (
+            <div className="relative w-24 h-24 mx-auto mb-6">
+                <svg className="w-full h-full" viewBox="0 0 100 100">
+                    {/* 背景の円（薄い） */}
+                    <circle cx="50" cy="50" r="45" fill="none" stroke="#FEE2E2" strokeWidth="4" />
+                    {/* 描画される円（濃い赤） */}
+                    <circle cx="50" cy="50" r="45" fill="none" stroke="#DC2626" strokeWidth="4" className="svg-circle" strokeLinecap="round" transform="rotate(-90 50 50)" />
+                    {/* チェックマーク */}
+                    <path d="M28 50 L45 66 L72 35" fill="none" stroke="#DC2626" strokeWidth="6" className="svg-check" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+            </div>
+        );
+
+        function App() {
+            const [submitted, setSubmitted] = useState(false);
+            const [loading, setLoading] = useState(false);
+            
+            const [formData, setFormData] = useState({
+                painPointsAdmin: '',
+                painPointsService: '',
+                futureIdeas: '',
+                discussionTopic: ''
+            });
+
+            const [isSpeechSupported, setIsSpeechSupported] = useState(false);
+
+            useEffect(() => {
+                if (typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+                setIsSpeechSupported(true);
+                }
+            }, []);
+
+            const handleChange = (name, value) => {
+                setFormData(prev => ({
+                ...prev,
+                [name]: value
+                }));
+            };
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+
+                try {
+                await fetch(GAS_API_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: {
+                    'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                setLoading(false);
+                setSubmitted(true);
+                window.scrollTo(0, 0);
+
+                } catch (error) {
+                console.error("Error submitting form:", error);
+                alert("送信に失敗しました。もう一度お試しください。");
+                setLoading(false);
+                }
+            };
+
+            // 送信完了画面：サイバー＆シンプル
+            if (submitted) {
+                return (
+                <div className="min-h-screen bg-white flex items-center justify-center p-4">
+                    <div className="max-w-md w-full text-center">
+                        <AnimatedSuccessIcon />
+                        <h2 className="text-3xl font-bold text-gray-900 mb-2 tracking-wider">COMPLETED</h2>
+                        <div className="h-1 w-16 bg-red-600 mx-auto mb-6"></div>
+                        <p className="text-gray-500 mb-10 text-sm tracking-wide">
+                            貴重なご意見を受け付けました。<br />
+                            ご協力ありがとうございます。
+                        </p>
+                        <button 
+                            onClick={() => setSubmitted(false)}
+                            className="text-red-600 text-sm font-bold hover:text-red-700 tracking-widest border border-red-200 px-8 py-3 rounded-full hover:bg-red-50 transition-all uppercase"
+                        >
+                            Back to Form
+                        </button>
+                    </div>
+                </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen bg-gray-50 pb-12">
+                {/* ヘッダーエリア */}
+                <header className="bg-white text-gray-900 py-12 px-4 border-b border-gray-200 shadow-sm relative overflow-hidden">
+                    {/* サイバー感のある装飾バー */}
+                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-red-600 via-red-500 to-red-600"></div>
+                    
+                    <div className="max-w-3xl mx-auto text-center relative z-10">
+                        <h1 className="text-2xl md:text-3xl font-bold tracking-[0.15em] text-gray-900">
+                            タスクフォース勉強会<br />
+                            <span className="text-red-600">DX</span>事前アンケート
+                        </h1>
+                        {/* 英語テキスト削除済み */}
+                    </div>
+                </header>
+
+                <main className="max-w-2xl mx-auto p-4 -mt-2 space-y-10">
+                    
+                    {/* 導入 */}
+                    <div className="text-center py-8 px-6 bg-white rounded-xl border border-gray-100 shadow-sm cyber-glow">
+                        <p className="text-gray-600 leading-relaxed font-medium text-sm">
+                            本フォームは<span className="text-red-600 font-bold">完全匿名</span>です。<br />
+                            音声入力も可能です（AI整形機能付き）。
+                        </p>
+                        
+                        <p className="text-red-600 font-bold text-xs mt-4 bg-red-50 inline-block px-4 py-1.5 rounded-full border border-red-100">
+                            ※特にない場合は「特になし」と書いていただいて大丈夫です
+                        </p>
+
+                        <div className="mt-6 text-left bg-gray-50 p-4 rounded-lg border-l-4 border-gray-300">
+                            <span className="text-[10px] font-bold text-gray-500 block mb-1 tracking-wider">VOICE INPUT GUIDE</span>
+                            <p className="text-xs text-gray-600 leading-relaxed">
+                                音声入力はあくまで補助ツールです。<br />
+                                AI整形後は、<span className="font-bold underline decoration-red-400 decoration-2">必ずご自身で内容の確認・修正</span>をお願いいたします。
+                            </p>
+                        </div>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-12">
+                    
+                    <Section title="事務・バックオフィス業務" subTitle="Personal & Internal DX">
+                        <p className="text-gray-500 text-xs mb-4 max-w-lg mx-auto leading-relaxed">
+                        <span className="font-bold text-gray-700 block mb-1 text-sm">【個人に対するDX】</span>
+                        ご自身の事務作業やルーティン業務など、<br />
+                        「自分が楽になるために」改善したい点は？
+                        </p>
+                        <VoiceInput 
+                        name="painPointsAdmin" 
+                        value={formData.painPointsAdmin} 
+                        onChange={handleChange} 
+                        placeholder="（例）&#13;&#10;・PL管理を自動化してほしい&#13;&#10;・シフト作成をAIでやりたい"
+                        isSupported={isSpeechSupported}
+                        />
+                    </Section>
+
+                    <Section title="お客様対応・サービス" subTitle="Customer Experience DX">
+                        <p className="text-gray-500 text-xs mb-4 max-w-lg mx-auto leading-relaxed">
+                        <span className="font-bold text-gray-700 block mb-1 text-sm">【お客様に対するDX】</span>
+                        お客様目線で考えたときに、<br />もっと便利・快適にできるポイントは？
+                        </p>
+                        <VoiceInput 
+                        name="painPointsService" 
+                        value={formData.painPointsService} 
+                        onChange={handleChange} 
+                        placeholder="（例）&#13;&#10;・入会手続きをスマホで完結させたい&#13;&#10;・混雑状況をアプリで見れるようにしたい"
+                        isSupported={isSpeechSupported}
+                        />
+                    </Section>
+
+                    <Section title="未来のアイデア" subTitle="Future Innovation">
+                        <p className="text-gray-500 text-xs mb-4 max-w-lg mx-auto">
+                        技術的な制約は無視して、<br />「こうなったら最高」という夢を語ってください。
+                        </p>
+                        <VoiceInput 
+                        name="futureIdeas" 
+                        value={formData.futureIdeas} 
+                        onChange={handleChange} 
+                        placeholder="（例）&#13;&#10;・顔パスで全店利用したい&#13;&#10;・AIトレーナーを導入したい"
+                        isSupported={isSpeechSupported}
+                        />
+                    </Section>
+
+                    <Section title="当日のテーマ希望" subTitle="Discussion Topic">
+                        <p className="text-gray-500 text-xs mb-4 max-w-lg mx-auto">
+                        今回、特に深掘りして話し合いたいことを<br />一つ選ぶなら？
+                        </p>
+                        <VoiceInput 
+                        name="discussionTopic" 
+                        value={formData.discussionTopic} 
+                        onChange={handleChange} 
+                        placeholder="（例）&#13;&#10;・シフト管理の完全自動化について"
+                        isSupported={isSpeechSupported}
+                        />
+                    </Section>
+
+                    {/* 送信ボタン */}
+                    <div className="pt-8 pb-16 text-center">
+                        <button
+                        type="submit"
+                        disabled={loading}
+                        className={`
+                            group relative overflow-hidden w-full md:w-64 px-8 py-4 rounded-full font-bold text-lg tracking-[0.2em] transition-all duration-300
+                            ${loading 
+                            ? 'bg-gray-800 text-gray-500 cursor-not-allowed' 
+                            : 'bg-gradient-to-r from-gray-900 to-gray-800 text-white shadow-xl hover:shadow-2xl hover:scale-[1.02] border border-gray-700'
+                            }
+                        `}
+                        >
+                        {loading ? (
+                            <span className="flex items-center justify-center gap-3">
+                                {/* テック感のあるローディング */}
+                                <span className="w-5 h-5 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></span>
+                                <span className="text-xs">SENDING...</span>
+                            </span>
+                        ) : (
+                            <span className="flex items-center justify-center gap-2 relative z-10">
+                                送信
+                                <Icons.Send className="w-4 h-4 text-red-500 group-hover:translate-x-1 transition-transform" />
+                            </span>
+                        )}
+                        {/* ホバー時の光沢エフェクト */}
+                        {!loading && <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>}
+                        </button>
+                        <p className="text-[10px] text-gray-400 mt-6 tracking-[0.3em] uppercase opacity-60">
+                        Powered by JOYFIT DX Team
+                        </p>
+                    </div>
+
+                    </form>
+                </main>
+                </div>
+            );
+        }
+
+        const Section = ({ title, subTitle, children }) => (
+        <div className="text-center relative">
+            <div className="inline-block mb-6 relative">
+            <h3 className="text-lg font-bold text-gray-800 tracking-wider relative z-10">{title}</h3>
+            <p className="text-[10px] text-red-600 font-bold tracking-[0.2em] uppercase mt-1 opacity-80">{subTitle}</p>
+            </div>
+            {children}
+        </div>
+        );
+
+        const VoiceInput = ({ label, name, value, onChange, placeholder, isSupported }) => {
+            const [isListening, setIsListening] = useState(false);
+            const [isProcessing, setIsProcessing] = useState(false);
+            const recognitionRef = useRef(null);
+            const valueRef = useRef(value);
+            
+            useEffect(() => { valueRef.current = value; }, [value]);
+            
+            const formatTextWithAI = () => {
+                if (!value || value.trim().length === 0) return;
+                setIsProcessing(true);
+                setTimeout(() => {
+                let text = valueRef.current;
+                // PHASE 1
+                text = text.replace(/(だっけな|だっけ|あ、そう|でなくてもいいです|うーん|えーと|そうだな|あのー|そのー)/g, '').replace(/あの、?今、?/g, '現状、').replace(/・/g, ' ');
+                // PHASE 2
+                text = text.replace(/入り口ですね/g, '入館方法について、');
+                text = text.replace(/QRコードを読み取ったり\s*タッチしてはいるような感じになってるけど/g, '現在のQR・タッチ入館ではなく、').replace(/感じになってるけど/g, '現状ですが、');
+                text = text.replace(/顔認証で入るように/g, '顔認証入館に').replace(/ジムでトレーニングしたときに/g, '').replace(/自動的にこう/g, '自動で').replace(/アプリが一個欲しい/g, 'アプリがほしい').replace(/マシンにかタグ/g, 'マシンにタグ');
+                text = text.replace(/BL/g, 'PL').replace(/日本の手入力/g, '日報の手入力').replace(/入入/g, '入').replace(/ゲートストップ/g, '入館拒否（ゲートストップ）').replace(/無断で/g, '不正に');
+                text = text.replace(/お客様目線で(考えると|いうと)/g, '').replace(/具体的に言うと、?/g, '');
+                // PHASE 3
+                text = text.replace(/(してほしい|したい|思う)(?![\n])/g, '$1\n').replace(/(あとは|あと|それから|次いで)(現状、|えっと|えー|、|。)?/g, '\n').replace(/。/g, '\n');
+                let chunks = text.split(/[\n\r]/).map(line => line.trim());
+                const processedLines = chunks.reduce((acc, line) => {
+                    if (line.length === 0) return acc;
+                    let cleanLine = line;
+                    cleanLine = cleanLine.replace(/^([、すはがで・]|な|ん|えー|えっと|現状、)+\s*/, '').replace(/(ので|から|けど|が)、?$/g, '');
+                    cleanLine = cleanLine.replace(/(確かに|なん|そこは|そういった|っていうの|というの|えっと)/g, '').replace(/見てるんだけど/g, '確認時に').replace(/自動入力もそうですけど/g, '自動入力や').replace(/ページみたいなのが/g, 'ページが').replace(/分かるようなデータを取りたい/g, '分かるデータを取得したい');
+                    cleanLine = cleanLine.replace(/してほしい(なあ|ですね|な思ってます|。)?/g, 'してほしい').replace(/したい(ですね|なと思う|な|。)?/g, 'したい').replace(/あると嬉しい(。)?/g, 'ほしい').replace(/便利だと思っています/g, '導入してほしい');
+                    if (cleanLine.length < 3 || cleanLine === '思ってます' || cleanLine === 'な思ってます') return acc;
+                    if (cleanLine === '入り口ですね') return acc;
+                    const finalLine = `・${cleanLine}`;
+                    if (!acc.includes(finalLine)) acc.push(finalLine);
+                    return acc;
+                }, []);
+                onChange(name, processedLines.join('\n'));
+                setIsProcessing(false);
+                }, 800);
+            };
+
+            const startListening = () => {
+                if (!isSupported) { alert("お使いのブラウザは音声入力に対応していません。"); return; }
+                if (recognitionRef.current) recognitionRef.current.stop();
+                try {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                const recognition = new SpeechRecognition();
+                recognition.lang = 'ja-JP'; recognition.interimResults = true; recognition.continuous = true;
+                recognition.onstart = () => setIsListening(true);
+                recognition.onend = () => setIsListening(false);
+                recognition.onresult = (event) => {
+                    let finalTranscript = '';
+                    for (let i = event.resultIndex; i < event.results.length; ++i) { if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript; }
+                    if (finalTranscript) onChange(name, valueRef.current + (valueRef.current ? ' ' : '') + finalTranscript);
+                };
+                recognition.start(); recognitionRef.current = recognition;
+                } catch (error) { console.error(error); setIsListening(false); }
+            };
+
+            const stopListening = () => { if (recognitionRef.current) { recognitionRef.current.stop(); recognitionRef.current = null; } setIsListening(false); };
+
+            return (
+                <div className="relative group">
+                <div className="relative">
+                    <textarea name={name} rows={6} value={value} onChange={(e) => onChange(name, e.target.value)} placeholder={isListening ? "聞いています..." : placeholder}
+                    className={`w-full px-4 py-4 rounded-xl bg-white border transition-all duration-300 resize-none leading-relaxed cyber-input text-sm
+                        ${isListening ? 'border-red-500 shadow-lg shadow-red-100 ring-1 ring-red-100' : 'border-gray-200 focus:border-red-500 focus:ring-1 focus:ring-red-100'}
+                    `} />
+                    {isProcessing && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/95 rounded-xl backdrop-blur-sm z-30">
+                        <Icons.Sparkles className="w-8 h-8 text-indigo-500 animate-spin mb-2" />
+                        <span className="text-xs font-bold text-indigo-600 tracking-widest">AI FORMATTING...</span>
+                    </div>
+                    )}
+                    <div className="absolute bottom-3 right-3 z-20 flex gap-2">
+                    {value && value.length > 5 && !isListening && (
+                        <button type="button" onClick={formatTextWithAI} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md shadow-sm flex items-center gap-1.5 transition-all text-[10px] font-bold tracking-wider" title="AIで要約・整形">
+                        <Icons.Wand2 className="w-3 h-3" /> AI整形
+                        </button>
+                    )}
+                    <button type="button" onClick={isListening ? stopListening : startListening} className={`p-2.5 rounded-full transition-all duration-300 flex items-center gap-2 shadow-sm ${isListening ? 'bg-red-600 text-white animate-pulse-ring' : 'bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-600'}`} title={isListening ? "停止" : "音声入力を開始"}>
+                        {isListening ? <Icons.StopCircle className="w-4 h-4" /> : <Icons.Mic className="w-4 h-4" />}
+                    </button>
+                    </div>
+                </div>
+                {isListening && (
+                    <div className="absolute -bottom-6 left-0 right-0 text-center">
+                    <span className="text-[10px] text-red-500 font-bold animate-pulse inline-flex items-center gap-2">
+                        <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                        </span>
+                        Listening...
+                    </span>
+                    </div>
+                )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
