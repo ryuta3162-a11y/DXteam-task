@@ -75,40 +75,41 @@ main {
   margin-left: 0.5rem;
 }
 
-.member-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 1rem;
+.member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-.member-card {
-  display: block;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 1rem;
-  text-align: center;
-  color: inherit;
-  text-decoration: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-  cursor: pointer;
+.member-list li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.9rem;
 }
 
-.member-card:hover {
-  border-color: #2563eb;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.15);
-  text-decoration: none;
+.member-list li:last-child {
+  border-bottom: none;
 }
 
-.member-card .name {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-
-.member-card .role {
-  font-size: 0.75rem;
+.member-list .email {
   color: #64748b;
-  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  margin-left: 0.5rem;
+}
+
+.slot-count {
+  font-size: 0.9rem;
+  margin: 0 0 1rem;
+  color: #1e3a5f;
+}
+
+.btn-sm {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.card-main h2 {
+  font-size: 1.2rem;
 }
 
 .slot-table {

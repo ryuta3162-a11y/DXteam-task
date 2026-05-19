@@ -1,4 +1,5 @@
-// --- 日付・スロット計算 ---
+// 5名の Google カレンダーの予定を合算し、
+// 誰か1人でも予定が入っている時間は除外 → 全員が空いている時間だけを表示
 
 function formatSlotDate(isoString) {
   return new Date(isoString).toLocaleDateString('ja-JP', {
@@ -53,7 +54,8 @@ function mergeIntervals(intervals) {
   return merged;
 }
 
-function unionBusy(busyByEmail, emails) {
+/** 5名分の「予定あり」時間をすべて合算（OR）。この範囲外が全員空き */
+function unionAllBusy(busyByEmail, emails) {
   const all = [];
   for (const email of emails) {
     for (const p of busyByEmail[email] || []) {
@@ -63,10 +65,10 @@ function unionBusy(busyByEmail, emails) {
   return mergeIntervals(all);
 }
 
-function findAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd) {
+function findTeamAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd) {
   const { businessHours, slotDurationMinutes, timezone } = CONFIG;
   const weekdays = businessHours.weekdays || [1, 2, 3, 4, 5];
-  const busyUnion = unionBusy(busyByEmail, emails);
+  const busyUnion = unionAllBusy(busyByEmail, emails);
   const slots = [];
   const cursor = new Date(rangeStart);
   cursor.setHours(0, 0, 0, 0);
@@ -130,8 +132,6 @@ function generateMockBusy(emails, rangeStart) {
   return busyByEmail;
 }
 
-// --- GAS API（JSONP） ---
-
 function callGas(params) {
   return new Promise((resolve, reject) => {
     if (!CONFIG.GAS_API_URL) {
@@ -168,74 +168,83 @@ function callGas(params) {
   });
 }
 
-async function fetchAvailability(emails) {
+async function fetchTeamAvailability() {
+  const emails = CONFIG.members.map((m) => m.email);
   const { rangeStart, rangeEnd } = getDateRange();
 
   if (CONFIG.MOCK_MODE) {
     const busyByEmail = generateMockBusy(emails, rangeStart);
     return {
-      slots: findAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd),
+      slots: findTeamAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd),
       mockMode: true,
     };
   }
 
   const data = await callGas({
-    action: 'availability',
-    emails: emails.join(','),
+    action: 'team-availability',
     rangeStart: rangeStart.toISOString(),
     rangeEnd: rangeEnd.toISOString(),
   });
   return { slots: data.slots, mockMode: false };
 }
 
-function buildCalendarUrl({ title, start, end, memberEmail, guestEmail, details }) {
+function buildTeamMeetingUrl(slot) {
   const fmt = (iso) =>
     new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const attendees = CONFIG.members.map((m) => m.email).join(',');
   const params = new URLSearchParams({
     action: 'TEMPLATE',
-    text: title,
-    dates: `${fmt(start)}/${fmt(end)}`,
-    details: details || '',
-    add: [memberEmail, guestEmail].filter(Boolean).join(','),
+    text: '【DXチーム】打ち合わせ',
+    dates: `${fmt(slot.start)}/${fmt(slot.end)}`,
+    add: attendees,
   });
   return `https://calendar.google.com/calendar/render?${params}`;
 }
 
-// --- 画面描画 ---
+function esc(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
 
 const app = document.getElementById('app');
 
-function renderHome() {
-  app.innerHTML = '<div class="loading">読み込み中…</div>';
+function render() {
+  app.innerHTML = '<div class="loading">5名のカレンダーを照合しています…</div>';
 
-  fetchAvailability(CONFIG.members.map((m) => m.email))
+  fetchTeamAvailability()
     .then(({ slots, mockMode }) => {
       const grouped = groupSlotsByDate(slots);
-      const memberCards = CONFIG.members
-        .map(
-          (m) => `
-          <a href="#/book/${m.slug}" class="member-card">
-            <div class="name">${esc(m.name)}</div>
-            <div class="role">${esc(m.role)}</div>
-          </a>`
-        )
+      const memberList = CONFIG.members
+        .map((m) => `<li>${esc(m.name)} <span class="email">${esc(m.email)}</span></li>`)
         .join('');
 
       const slotsHtml =
         slots.length === 0
-          ? '<div class="empty">該当する空き時間がありません</div>'
-          : grouped
+          ? '<div class="empty">今後2週間で、5名全員が同時に空いている時間はありません</div>'
+          : `<p class="slot-count">全員空き: <strong>${slots.length}</strong> 枠</p>` +
+            grouped
               .map(
                 ([, daySlots]) => `
             <div>
               <div class="date-group-title">${formatSlotDate(daySlots[0].start)}</div>
               <table class="slot-table">
-                <thead><tr><th>開始</th><th>終了</th></tr></thead>
+                <thead>
+                  <tr><th>開始</th><th>終了</th><th></th></tr>
+                </thead>
                 <tbody>
                   ${daySlots
                     .map(
-                      (s) =>
-                        `<tr><td>${formatSlotTime(s.start)}</td><td>${formatSlotTime(s.end)}</td></tr>`
+                      (s) => `
+                    <tr>
+                      <td>${formatSlotTime(s.start)}</td>
+                      <td>${formatSlotTime(s.end)}</td>
+                      <td>
+                        <a href="${buildTeamMeetingUrl(s)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+                          会議を作成
+                        </a>
+                      </td>
+                    </tr>`
                     )
                     .join('')}
                 </tbody>
@@ -246,19 +255,22 @@ function renderHome() {
 
       const setupNotice =
         CONFIG.MOCK_MODE && !CONFIG.GAS_API_URL
-          ? `<div class="setup-notice">現在デモモードです。Googleカレンダー連携は README の手順で Google Apps Script を設定してください。</div>`
+          ? `<div class="setup-notice">デモ表示中です。実際のカレンダー連携は README の Google Apps Script 手順を行ってください。</div>`
           : '';
 
       app.innerHTML = `
         ${setupNotice}
         <div class="card">
-          <h2>チームメンバー${mockMode ? '<span class="badge">デモ</span>' : ''}</h2>
-          <p class="sub-text">打ち合わせを希望するメンバーを選んでください</p>
-          <div class="member-grid">${memberCards}</div>
+          <h2>対象メンバー（5名）${mockMode ? '<span class="badge">デモ</span>' : ''}</h2>
+          <p class="sub-text">以下5名の Google カレンダーを突き合わせ、<strong>全員が同時に空いている時間だけ</strong>を抽出します。</p>
+          <ul class="member-list">${memberList}</ul>
         </div>
-        <div class="card">
-          <h2>全員が空いている時間</h2>
-          <p class="sub-text">今後${CONFIG.lookaheadDays}日間・平日 ${CONFIG.businessHours.start}〜${CONFIG.businessHours.end}・${CONFIG.slotDurationMinutes}分枠</p>
+        <div class="card card-main">
+          <h2>全員が空いている時間一覧</h2>
+          <p class="sub-text">
+            今後 ${CONFIG.lookaheadDays} 日間 ／ 平日 ${CONFIG.businessHours.start}〜${CONFIG.businessHours.end} ／ ${CONFIG.slotDurationMinutes} 分枠<br>
+            ※ 1人でも予定が入っている時間は表示されません
+          </p>
           ${slotsHtml}
         </div>`;
     })
@@ -267,143 +279,4 @@ function renderHome() {
     });
 }
 
-function renderBooking(slug) {
-  const member = CONFIG.members.find((m) => m.slug === slug);
-  if (!member) {
-    app.innerHTML = `<div class="error">メンバーが見つかりません</div>`;
-    return;
-  }
-
-  app.innerHTML = '<div class="loading">読み込み中…</div>';
-  let selectedSlot = null;
-
-  fetchAvailability([member.email])
-    .then(({ slots, mockMode }) => {
-      draw(slots, mockMode);
-
-      function draw(slots, mockMode) {
-        const grouped = groupSlotsByDate(slots);
-        const slotsHtml =
-          slots.length === 0
-            ? '<div class="empty">該当する空き時間がありません</div>'
-            : grouped
-                .map(
-                  ([, daySlots]) => `
-              <div>
-                <div class="date-group-title">${formatSlotDate(daySlots[0].start)}</div>
-                <table class="slot-table">
-                  <thead><tr><th>開始</th><th>終了</th><th></th></tr></thead>
-                  <tbody>
-                    ${daySlots
-                      .map((s) => {
-                        const sel = selectedSlot?.start === s.start;
-                        return `<tr>
-                          <td>${formatSlotTime(s.start)}</td>
-                          <td>${formatSlotTime(s.end)}</td>
-                          <td><button type="button" class="btn ${sel ? 'btn-primary' : 'btn-outline'}" data-start="${s.start}" data-end="${s.end}">${sel ? '選択中' : '選択'}</button></td>
-                        </tr>`;
-                      })
-                      .join('')}
-                  </tbody>
-                </table>
-              </div>`
-                )
-                .join('');
-
-        const formHtml = selectedSlot
-          ? `
-          <div class="card">
-            <h2>予約情報の入力</h2>
-            <p class="sub-text">${formatSlotDate(selectedSlot.start)} ${formatSlotTime(selectedSlot.start)} 〜 ${formatSlotTime(selectedSlot.end)}</p>
-            <form id="book-form">
-              <div class="form-group">
-                <label>お名前 *</label>
-                <input name="guestName" required placeholder="山田 太郎" />
-              </div>
-              <div class="form-group">
-                <label>メールアドレス *</label>
-                <input name="guestEmail" type="email" required placeholder="taro@example.com" />
-              </div>
-              <div class="form-group">
-                <label>件名</label>
-                <input name="subject" placeholder="打ち合わせの目的" />
-              </div>
-              <div class="form-group">
-                <label>メッセージ</label>
-                <textarea name="message" placeholder="ご用件をご記入ください"></textarea>
-              </div>
-              <button type="submit" class="btn btn-primary">Googleカレンダーで予約する</button>
-            </form>
-          </div>`
-          : '';
-
-        app.innerHTML = `
-          <a href="#/" class="back-link">← トップに戻る</a>
-          <div class="card">
-            <h2>${esc(member.name)} との打ち合わせ${mockMode ? '<span class="badge">デモ</span>' : ''}</h2>
-            <p class="sub-text">${esc(member.role)} · ${esc(member.email)}</p>
-          </div>
-          <div class="card">
-            <h2>空き時間を選択</h2>
-            ${slotsHtml}
-          </div>
-          ${formHtml}`;
-
-        app.querySelectorAll('button[data-start]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            selectedSlot = { start: btn.dataset.start, end: btn.dataset.end };
-            draw(slots, mockMode);
-          });
-        });
-
-        const form = document.getElementById('book-form');
-        if (form) {
-          form.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const fd = new FormData(form);
-            const guestName = fd.get('guestName');
-            const guestEmail = fd.get('guestEmail');
-            const subject = fd.get('subject');
-            const message = fd.get('message');
-            const title = subject
-              ? `【打ち合わせ】${subject}（${guestName}様）`
-              : `【打ち合わせ】${guestName}様`;
-            const details = [
-              `依頼者: ${guestName}`,
-              `メール: ${guestEmail}`,
-              message ? `\nメッセージ:\n${message}` : '',
-              `\n担当: ${member.name}（${member.email}）`,
-            ].join('\n');
-            const url = buildCalendarUrl({
-              title,
-              start: selectedSlot.start,
-              end: selectedSlot.end,
-              memberEmail: member.email,
-              guestEmail,
-              details,
-            });
-            window.open(url, '_blank');
-          });
-        }
-      }
-    })
-    .catch((e) => {
-      app.innerHTML = `<a href="#/" class="back-link">← トップに戻る</a><div class="error">${esc(e.message)}</div>`;
-    });
-}
-
-function esc(str) {
-  const d = document.createElement('div');
-  d.textContent = str;
-  return d.innerHTML;
-}
-
-function route() {
-  const hash = location.hash.slice(1) || '/';
-  const bookMatch = hash.match(/^\/book\/([^/]+)$/);
-  if (bookMatch) renderBooking(bookMatch[1]);
-  else renderHome();
-}
-
-window.addEventListener('hashchange', route);
-route();
+render();

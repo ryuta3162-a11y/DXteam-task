@@ -56,21 +56,13 @@ function doGet(e) {
 function handleRequest(params) {
   const action = params.action;
 
-  if (action === 'members') {
-    return {
-      teamName: 'DXチーム',
-      members: TEAM.members.map(function (m) {
-        return { name: m.name, email: m.email, slug: m.slug, role: m.role };
-      }),
-    };
-  }
-
-  if (action === 'availability') {
-    const emails = params.emails.split(',').filter(Boolean);
-    const rangeStart = new Date(params.rangeStart);
-    const rangeEnd = new Date(params.rangeEnd);
-    const busyByEmail = fetchFreeBusy(emails, rangeStart, rangeEnd);
-    const slots = findAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd);
+  if (action === 'team-availability') {
+    var emails = TEAM.members.map(function (m) { return m.email; });
+    var rangeStart = new Date(params.rangeStart);
+    var rangeEnd = new Date(params.rangeEnd);
+    var busyByEmail = fetchFreeBusy(emails, rangeStart, rangeEnd);
+    // 5名の予定を合算し、1人でも埋まっている時間は除外
+    var slots = findTeamAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd);
     return { slots: slots, slotCount: slots.length };
   }
 
@@ -125,7 +117,7 @@ function unionBusy(busyByEmail, emails) {
   return mergeIntervals(all);
 }
 
-function findAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd) {
+function findTeamAvailableSlots(busyByEmail, emails, rangeStart, rangeEnd) {
   var bh = TEAM.businessHours;
   var weekdays = bh.weekdays || [1, 2, 3, 4, 5];
   var slotMin = TEAM.slotDurationMinutes;
