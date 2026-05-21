@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Noto Sans JP', system-ui, sans-serif; background: #f4f6f9; color: #1a1a2e; line-height: 1.6; }
+    .app-header { background: linear-gradient(135deg, #1e3a5f, #2563eb); color: #fff; padding: 1.25rem 2rem; }
+    .app-header h1 { margin: 0; font-size: 1.35rem; }
+    .app-header p { margin: 0.25rem 0 0; font-size: 0.875rem; opacity: 0.9; }
+    main { max-width: 960px; margin: 0 auto; padding: 2rem 1.5rem; }
+    .card { background: #fff; border-radius: 12px; padding: 1.5rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 1.5rem; }
+    .card h2 { margin: 0 0 0.75rem; font-size: 1.1rem; color: #1e3a5f; }
+    .sub-text { font-size: 0.875rem; color: #64748b; margin: 0 0 1rem; }
+    .warn { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.875rem; margin-bottom: 1rem; }
+    .slot-count { font-size: 0.9rem; color: #1e3a5f; margin: 0 0 1rem; }
+    .slot-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .slot-table th, .slot-table td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #e2e8f0; }
+    .slot-table th { background: #f8fafc; color: #475569; }
+    .date-group-title { font-weight: 600; color: #1e3a5f; margin: 1rem 0 0.5rem; font-size: 0.9rem; }
+    .btn { display: inline-block; padding: 0.35rem 0.65rem; border-radius: 8px; font-size: 0.8rem; color: #2563eb; border: 1px solid #2563eb; background: #fff; text-decoration: none; }
+    .loading, .empty { text-align: center; padding: 1.5rem; color: #64748b; }
+    .error { background: #fef2f2; color: #b91c1c; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.875rem; }
+    details.member-box { border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 0.75rem; }
+    details.member-box summary { padding: 0.75rem 1rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; list-style: none; }
+    details.member-box summary::-webkit-details-marker { display: none; }
+    details.member-box summary .count { color: #64748b; font-weight: 400; margin-left: 0.5rem; }
+    details.member-box .body { padding: 0 1rem 1rem; }
+    .event-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+    .event-list li { padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9; }
+    .event-list .time { color: #64748b; margin-right: 0.5rem; }
+    .event-list .title { color: #1e293b; }
+    .event-note { font-size: 0.8rem; color: #b45309; margin: 0 0 0.5rem; }
+    .member-error { font-size: 0.85rem; color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <h1>DXチーム 全員空き時間</h1>
+    <p>5名の予定を照合 → 全員空きの時間 ＋ 各メンバーの予定一覧</p>
+  </header>
+  <main id="app">
+    <div class="loading">5名のカレンダーを照合しています…</div>
+  </main>
+
+  <script>
+    var TZ = 'Asia/Tokyo';
+    var members = [];
+
+    function load() {
+      google.script.run
+        .withSuccessHandler(render)
+        .withFailureHandler(function (err) {
+          document.getElementById('app').innerHTML =
+            '<div class="error">' + esc(err.message || String(err)) + '</div>';
+        })
+        .getTeamAvailability();
+    }
+
+    function render(data) {
+      members = data.members || [];
+      var slots = data.slots || [];
+      var cfg = data.config || {};
+      var schedules = data.memberSchedules || [];
+      var warnings = data.accessWarnings || [];
+      var bh = cfg.businessHours || { start: '09:00', end: '18:00' };
+
+      var warnHtml = '';
+      if (warnings.length) {
+        warnHtml = '<div class="warn"><strong>カレンダー共有の確認</strong><ul>' +
+          warnings.map(function (w) {
+            return '<li>' + esc(w.email) + ': ' + esc(w.reason) + '</li>';
+          }).join('') +
+          '</ul></div>';
+      }
+
+      var slotsHtml;
+      if (slots.length === 0) {
+        slotsHtml = '<div class="empty">今後' + (cfg.lookaheadDays || 14) + '日間・平日' + bh.start + '〜' + bh.end +
+          'の範囲で、5名<strong>全員</strong>が同時に空いている30分枠はありません。<br>下の「各メンバーの予定」で、誰の何が埋まっているか確認できます。</div>';
+      } else {
+        slotsHtml = '<p class="slot-count">全員空き: <strong>' + slots.length + '</strong> 枠</p>';
+        groupSlotsByDate(slots).forEach(function (entry) {
+          var daySlots = entry[1];
+          slotsHtml += '<div class="date-group-title">' + formatSlotDate(daySlots[0].start) + '</div>';
+          slotsHtml += '<table class="slot-table"><thead><tr><th>開始</th><th>終了</th><th></th></tr></thead><tbody>';
+          daySlots.forEach(function (s) {
+            slotsHtml += '<tr><td>' + formatSlotTime(s.start) + '</td><td>' + formatSlotTime(s.end) + '</td>';
+            slotsHtml += '<td><a class="btn" href="' + meetingUrl(s) + '" target="_blank">会議を作成</a></td></tr>';
+          });
+          slotsHtml += '</tbody></table>';
+        });
+      }
+
+      var schedulesHtml = schedules.map(function (ms) {
+        var summary = esc(ms.name) + '<span class="count">（' + (ms.eventCount || 0) + '件）</span>';
+        var body = '';
+        if (ms.error) {
+          body = '<p class="member-error">' + esc(ms.error) + '</p>';
+        }
+        if (ms.note) {
+          body += '<p class="event-note">' + esc(ms.note) + '</p>';
+        }
+        if (ms.events && ms.events.length) {
+          body += '<ul class="event-list">';
+          ms.events.forEach(function (ev) {
+            var timeLabel = ev.allDay
+              ? '終日'
+              : formatSlotDate(ev.start) + ' ' + formatSlotTime(ev.start) + '〜' + formatSlotTime(ev.end);
+            body += '<li><span class="time">' + esc(timeLabel) + '</span><span class="title">' + esc(ev.title) + '</span></li>';
+          });
+          body += '</ul>';
+        } else if (!ms.error) {
+          body += '<p class="event-note">この期間に予定はありません（または未共有）</p>';
+        }
+        return '<details class="member-box"><summary>' + summary + '</summary><div class="body">' + body + '</div></details>';
+      }).join('');
+
+      document.getElementById('app').innerHTML =
+        warnHtml +
+        '<div class="card"><h2>全員が空いている時間</h2>' +
+        '<p class="sub-text">今後 ' + (cfg.lookaheadDays || 14) + ' 日間 ／ 平日 ' + bh.start + '〜' + bh.end +
+        ' ／ ' + (cfg.slotDurationMinutes || 30) + ' 分枠。1人でも予定があれば除外。</p>' +
+        slotsHtml + '</div>' +
+        '<div class="card"><h2>各メンバーの予定</h2>' +
+        '<p class="sub-text">誰がいつ埋まっているか（予定名）を確認できます。名前をクリックで開閉。</p>' +
+        schedulesHtml + '</div>';
+    }
+
+    function formatSlotDate(iso) {
+      if (!iso) return '';
+      return new Date(iso).toLocaleDateString('ja-JP', { timeZone: TZ, month: 'short', day: 'numeric', weekday: 'short' });
+    }
+    function formatSlotTime(iso) {
+      if (!iso) return '';
+      return new Date(iso).toLocaleTimeString('ja-JP', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+    }
+    function groupSlotsByDate(slots) {
+      var groups = {};
+      slots.forEach(function (s) {
+        var key = new Date(s.start).toLocaleDateString('en-CA', { timeZone: TZ });
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(s);
+      });
+      return Object.keys(groups).sort().map(function (k) { return [k, groups[k]]; });
+    }
+    function meetingUrl(slot) {
+      var fmt = function (iso) { return new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+      var add = members.map(function (m) { return m.email; }).join(',');
+      return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' +
+        encodeURIComponent('【DXチーム】打ち合わせ') +
+        '&dates=' + fmt(slot.start) + '/' + fmt(slot.end) +
+        '&add=' + encodeURIComponent(add);
+    }
+    function esc(s) {
+      var d = document.createElement('div');
+      d.textContent = s == null ? '' : s;
+      return d.innerHTML;
+    }
+
+    load();
+  </script>
+</body>
+</html>
+

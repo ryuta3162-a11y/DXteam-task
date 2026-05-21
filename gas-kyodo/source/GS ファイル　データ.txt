@@ -1,0 +1,672 @@
+/**
+ * 勤怠システム貼り付け ＆ カレンダー自動登録 統合スクリプト (第7エリア用)
+ * ★安定版：行の自動マージを廃止し、スタッフごとのメモ行位置を固定指定する確実なロジックに修正
+ */
+
+/* ========================================================
+ * 【設定1】カレンダー同期用の設定
+ * ======================================================== */
+const CAL_CONFIG = {
+  // ★変更箇所1：同期対象スタッフの設定
+  // memoOffset: 名前の行から何行下にメモがあるか（指定がない場合は1行下になります）
+  STAFF_LIST: [
+    { name: "日下 竜汰", email: "r-kusaka@okamoto-group.co.jp", memoOffset: 1 },
+    { name: "蜂谷 有加", email: "yuka-hachiya@okamoto-group.co.jp", memoOffset: 1 },
+    { name: "中田 花子", email: "h-nakata@okamoto-group.co.jp", memoOffset: 2 } // 中田さんは+1行目が勤務地、+2行目がメモ
+  ],
+
+  // デフォルトの配色設定
+  COLORS: {
+    WORK:  CalendarApp.EventColor.PALE_RED,   // 出勤=赤
+    OFF:   CalendarApp.EventColor.PALE_BLUE,  // 休=青
+    UNDEF: CalendarApp.EventColor.ORANGE,     // 未定=オレンジ
+    BLOCK: CalendarApp.EventColor.GRAY,       // 勤務外=灰
+    TASK:  CalendarApp.EventColor.PALE_GREEN  // 時間指定タスク=緑
+  },
+
+  RE: {
+    OFF:    /(休|公休|法定|法定外|欠勤|欠|×|不可|off)/i,
+    PTO:    /(有休|有給|特休|特別休暇)/i, 
+    TASK:   /(タスク)/i
+  },
+
+  THROTTLE_MS: 250, MAX_RETRY: 5, BACKOFF_BASE_MS: 500,
+  PAUSE_EVERY_N_EVENTS: 20, PAUSE_MS: 2000, MIN_BLOCK_MINUTES: 10
+};
+
+
+/* ========================================================
+ * 【設定2】勤怠システム（バイバイ）用の設定
+ * ======================================================== */
+const CONFIG = {
+  DEST_SHEET_NAME: "バイバイ貼り付け",
+  
+  SHOPS: {
+    "経堂": {
+      "石田　美絵": 301532, "石田 美絵": 301532, "石田美絵": 301532, "石田": 301532,
+      "行徳　由岐恵": 302703, "行徳 由岐恵": 302703, "行徳由岐恵": 302703, "行徳": 302703,
+      "日下　竜汰": 303879, "日下 竜汰": 303879, "日下竜汰": 303879, "日下": 303879,
+      "澤野　郁哉": 304642, "澤野 郁哉": 304642, "澤野郁哉": 304642, "澤野": 304642,
+      "中田　花子": 30468, "中田 花子": 30468, "中田花子": 30468, "中田": 30468,
+      "蜂谷　有加": 80779, "蜂谷 有加": 80779, "蜂谷有加": 80779, "蜂谷": 80779
+    },
+    "ひばりが丘": {
+      "津田　加奈": "030396", "津田 加奈": "030396", "津田加奈": "030396", "津田": "030396",
+      "吉田　薫理": "030400", "吉田 薫理": "030400", "吉田薫理": "030400", "吉田": "030400",
+      "黒川　沙由美": 30204, "黒川 沙由美": 30204, "黒川沙由美": 30204, "黒川": 30204,
+      "徳重　翠": 30331, "徳重 翠": 30331, "徳重翠": 30331, "徳重": 30331,
+      "大野　雅代": 303523, "大野 雅代": 303523, "大野雅代": 303523, "大野": 303523,
+      "手塚　柚衣": 30469, "手塚 柚衣": 30469, "手塚柚衣": 30469, "手塚": 30469
+    }
+  },
+  
+  PART_TIME_PTO_STAFF: {
+    "黒川 沙由美": "10:00-16:00R0:00",
+    "黒川": "10:00-16:00R0:00"
+  },
+
+  ROW_TYPES: [
+    { code: 215001, name: "休日・休暇" },
+    { code: 215201, name: "シフト" },
+    { code: 215013, name: "休日・休暇(自動展開)" },
+    { code: 215231, name: "シフト(自動展開)" }
+  ],
+  CODE_MAP: { "有給": 61, "有休": 61, "欠勤": 80, "欠": 80, "特別休暇": 62, "特休": 62, "半休前": 63, "半休後": 64, "半休": 63, "育休": 77, "法定": 10, "法定外": 20 },
+  BREAK_THRESHOLD_MINUTES: 360
+};
+
+/*
+ * ※ メニューの追加（onOpen）は「レイバー作成」のコードで一括して行っているため、
+ * ここでは不要です（もし単独で動かす場合は追加してください）。
+ */
+
+
+/* ========================================================
+ * 【機能1】勤怠システム（バイバイ）用の処理
+ * ======================================================== */
+function showDialog() {
+  const htmlStr = `
+    <!DOCTYPE html>
+    <html>
+      <head><base target="_top"><style>
+        body { font-family: 'Meiryo', sans-serif; padding: 20px; color: #333; }
+        h3 { margin-top: 0; color: #b71c1c; border-bottom: 2px solid #b71c1c; padding-bottom: 5px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; color: #555; }
+        select { padding: 10px; font-size: 14px; width: 100%; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        button { padding: 12px 20px; font-size: 16px; background-color: #0277bd; color: white; border: none; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; margin-top: 10px; }
+        button:disabled { background-color: #9e9e9e; cursor: not-allowed; }
+        #message { margin-top: 15px; font-weight: bold; text-align: center; height: 20px; }
+      </style></head>
+      <body>
+        <h3>勤怠データ作成ツール</h3>
+        <div class="form-group"><label>店舗を選択</label>
+          <select id="shopSelect">
+            <option value="経堂">経堂</option>
+            <option value="ひばりが丘">ひばりが丘</option>
+          </select>
+        </div>
+        <div class="form-group"><label>対象シートを選択</label><select id="sheetSelect"><option value="">読込中...</option></select></div>
+        <button id="runBtn" onclick="runScript()">作成する</button>
+        <div id="message"></div>
+        <script>
+          google.script.run.withSuccessHandler(function(sheets) {
+            var select = document.getElementById('sheetSelect'); select.innerHTML = '';
+            if (sheets.length === 0) { select.innerHTML = '<option value="">シフトシートが見つかりません</option>'; document.getElementById('runBtn').disabled = true; return; }
+            sheets.forEach(function(s) { var o = document.createElement('option'); o.value = s; o.text = s; select.appendChild(o); });
+          }).getShiftSheetNames();
+          function runScript() {
+            var btn = document.getElementById('runBtn'), msg = document.getElementById('message'), sheet = document.getElementById('sheetSelect').value, shop = document.getElementById('shopSelect').value;
+            if (!sheet || !shop) return;
+            btn.disabled = true; btn.innerText = '処理中...'; msg.innerText = '';
+            google.script.run.withSuccessHandler(function(r) { btn.innerText = '完了！'; msg.innerText = shop + 'のデータを作成しました'; msg.style.color = '#2e7d32'; setTimeout(function(){google.script.host.close();}, 2500); }).withFailureHandler(function(e) { btn.disabled = false; btn.innerText = '作成する'; msg.innerText = 'エラー: ' + e.message; msg.style.color = '#c62828'; }).processShiftData(sheet, shop);
+          }
+        </script>
+      </body>
+    </html>`;
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(htmlStr).setWidth(350).setHeight(360), 'シフトデータ作成');
+}
+
+function getShiftSheetNames() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSheets().map(s => s.getName()).filter(n => n.includes('シフト') && n !== CONFIG.DEST_SHEET_NAME);
+}
+
+function processShiftData(sourceSheetName, shopName) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const srcSheet = ss.getSheetByName(sourceSheetName);
+  const destSheet = ss.getSheetByName(CONFIG.DEST_SHEET_NAME);
+  if (!srcSheet || !destSheet) throw new Error("シートが見つかりません。");
+  
+  const staffCodeMap = {};
+  const codeToFullNameMap = {}; 
+  
+  const targetShops = [CONFIG.SHOPS[shopName]];
+  if (targetShops.length === 0 || !targetShops[0]) throw new Error("店舗の設定が見つかりません。");
+
+  targetShops.forEach(shopMap => {
+    Object.assign(staffCodeMap, shopMap);
+    for (const key in shopMap) {
+      const code = shopMap[key];
+      if (!codeToFullNameMap[code] || key.includes('　')) {
+        codeToFullNameMap[code] = key.replace(/[ 　]+/g, "　"); 
+      }
+    }
+  });
+
+  let year = new Date().getFullYear(), month = new Date().getMonth() + 1;
+  const match = sourceSheetName.match(/(\d{4})年(\d{1,2})月/);
+  if (match) { year = parseInt(match[1], 10); month = parseInt(match[2], 10); }
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  const dateHeaders = [], dayOfWeekStr = ["日", "月", "火", "水", "木", "金", "土"];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const t = new Date(year, month - 1, d);
+    dateHeaders.push(`${t.getMonth() + 1}/${t.getDate()}(${dayOfWeekStr[t.getDay()]})`);
+  }
+  const headerRow1 = [`${year}/${month}/1`, "～", `${year}/${month}/${daysInMonth}`, ""].concat(dateHeaders);
+
+  destSheet.clear();
+  if (destSheet.getMaxColumns() < headerRow1.length) {
+    destSheet.insertColumnsAfter(destSheet.getMaxColumns(), headerRow1.length - destSheet.getMaxColumns());
+  }
+  
+  const headerRange = destSheet.getRange(1, 1, 1, headerRow1.length);
+  headerRange.setValues([headerRow1]);
+  headerRange.setBackground('#404040'); 
+  headerRange.setFontColor('#ffffff');  
+  headerRange.setFontWeight('bold');    
+
+  const lastRowSrc = Math.max(5, srcSheet.getLastRow()), lastColSrc = srcSheet.getLastColumn();
+  const dateStartIdx = 2;
+
+  const srcData = srcSheet.getRange(5, 1, lastRowSrc - 4, lastColSrc).getValues();
+  const processedStaffCodes = new Set(); // ★1回処理したスタッフを記録して重複を防ぐ
+  const outputData = [];
+
+  srcData.forEach(srcRow => {
+    const srcName = srcRow[0]; if (!srcName) return;
+    const cleanName = String(srcName).trim();
+    const normalizedName = cleanName.replace(/　/g, " ");
+    const nameParts = normalizedName.split(" ");
+    const lastName = nameParts.length > 0 ? nameParts[0] : cleanName;
+
+    const staffCode = staffCodeMap[cleanName] || staffCodeMap[normalizedName] || staffCodeMap[lastName];
+    if (!staffCode) return; 
+
+    // ★自動合算をやめ、最初に名前が見つかった行（基本シフト行）のみを確実に処理する
+    if (processedStaffCodes.has(staffCode)) return; 
+    processedStaffCodes.add(staffCode);
+
+    const outputName = codeToFullNameMap[staffCode] || cleanName.replace(/[ 　]+/g, "　");
+    const noSpaceName = cleanName.replace(/[ 　]/g, "");
+    
+    const rowsForStaff = [];
+    for (let r = 0; r < 4; r++) {
+      const row = [staffCode, outputName, CONFIG.ROW_TYPES[r].code, CONFIG.ROW_TYPES[r].name];
+      for (let d = 0; d < daysInMonth; d++) row.push("");
+      rowsForStaff.push(row);
+    }
+
+    let weekHolidays = [];
+    let hasExplicitHoutei = false;
+
+    for (let d = 0; d < daysInMonth; d++) {
+      const cellValue = String(srcRow[dateStartIdx + d] || "").trim();
+      const currentDate = new Date(year, month - 1, d + 1);
+      
+      if (currentDate.getDay() === 0 && d !== 0) {
+        if (weekHolidays.length > 0) {
+          if (hasExplicitHoutei) {
+            weekHolidays.forEach(idx => rowsForStaff[0][4 + idx] = 20);
+          } else {
+            rowsForStaff[0][4 + weekHolidays.pop()] = 10;
+            weekHolidays.forEach(idx => rowsForStaff[0][4 + idx] = 20);
+          }
+          weekHolidays = [];
+        }
+        hasExplicitHoutei = false;
+      }
+
+      let valForShift = "";
+      let isHoliday = false;
+
+      if (cellValue === "") {
+        isHoliday = true;
+      } else {
+        const timeRangeStr = convertToTimeFormat(cellValue);
+
+        if (cellValue.includes("法定外")) {
+          rowsForStaff[0][4 + d] = 20;
+        } else if (cellValue.includes("法定")) {
+          rowsForStaff[0][4 + d] = 10;
+          hasExplicitHoutei = true;
+        } else if (cellValue.includes("欠勤") || cellValue === "欠") {
+          rowsForStaff[0][4 + d] = 80;
+        } else if (cellValue.includes("半休前")) {
+          rowsForStaff[0][4 + d] = 63;
+          valForShift = "8:30-17:30R1:00"; 
+        } else if (cellValue.includes("半休後")) {
+          rowsForStaff[0][4 + d] = 64; 
+          valForShift = "8:30-17:30R1:00"; 
+        } else if (cellValue.includes("有給") || cellValue.includes("有休") || cellValue.includes("特別休暇") || cellValue.includes("特休")) {
+          let code = 61;
+          if (cellValue.includes("特別休暇") || cellValue.includes("特休")) code = 62;
+          rowsForStaff[0][4 + d] = code;
+
+          let customPtoShift = "";
+          for (const pName in CONFIG.PART_TIME_PTO_STAFF) {
+            const tName = pName.replace(/[ 　]/g, "");
+            if (noSpaceName === tName || tName.startsWith(noSpaceName) || noSpaceName.startsWith(tName) || tName.includes(noSpaceName) || noSpaceName.includes(tName)) {
+              customPtoShift = CONFIG.PART_TIME_PTO_STAFF[pName];
+              break;
+            }
+          }
+          
+          if (customPtoShift) {
+            valForShift = customPtoShift;
+          } else {
+            valForShift = "8:30-17:30R1:00";
+          }
+        } else if (cellValue === "育休") {
+          rowsForStaff[0][4 + d] = 77;
+          valForShift = "09:00-18:00R01:00";
+        } else if (CONFIG.CODE_MAP[cellValue]) {
+          rowsForStaff[0][4 + d] = CONFIG.CODE_MAP[cellValue];
+        } else if (timeRangeStr) {
+          valForShift = timeRangeStr;
+        } else {
+          isHoliday = true;
+        }
+      }
+
+      if (isHoliday) weekHolidays.push(d);
+      if (valForShift !== "") rowsForStaff[1][4 + d] = valForShift;
+
+      if (d === daysInMonth - 1) {
+        if (weekHolidays.length > 0) {
+          if (hasExplicitHoutei) {
+            weekHolidays.forEach(idx => rowsForStaff[0][4 + idx] = 20);
+          } else {
+            rowsForStaff[0][4 + weekHolidays.pop()] = 10;
+            weekHolidays.forEach(idx => rowsForStaff[0][4 + idx] = 20);
+          }
+        }
+      }
+    }
+    rowsForStaff.forEach(r => outputData.push(r));
+  });
+
+  if (outputData.length > 0) {
+    if (destSheet.getMaxRows() < outputData.length + 1) {
+      destSheet.insertRowsAfter(destSheet.getMaxRows(), (outputData.length + 1) - destSheet.getMaxRows());
+    }
+    destSheet.getRange(2, 1, outputData.length, 1).setNumberFormat('@');
+    destSheet.getRange(2, 1, outputData.length, outputData[0].length).setValues(outputData);
+    
+    const color1 = '#eaf5f9'; 
+    const color2 = '#fff6e5'; 
+    const numStaff = outputData.length / 4;
+    
+    for (let i = 0; i < numStaff; i++) {
+      const bgColor = (i % 2 === 0) ? color1 : color2;
+      destSheet.getRange(2 + i * 4, 1, 4, outputData[0].length).setBackground(bgColor);
+    }
+    const maxCols = destSheet.getMaxColumns();
+    const usedCols = headerRow1.length;
+    if (maxCols > usedCols) {
+      destSheet.deleteColumns(usedCols + 1, maxCols - usedCols);
+    }
+    const maxRows = destSheet.getMaxRows();
+    const usedRows = outputData.length + 1;
+    if (maxRows > usedRows) {
+      destSheet.deleteRows(usedRows + 1, maxRows - usedRows);
+    }
+  } else {
+    SpreadsheetApp.getUi().alert(shopName + ' のデータが見つかりませんでした。');
+  }
+  return true;
+}
+
+function convertToTimeFormat(inputStr) {
+  // ★修正：エラーの原因だった引数ミスを修正
+  const src = String(inputStr||'').replace(/\r?\n/g, ' ').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[：:]/g, ':').replace(/[－ー〜−‐—]/g, '-').replace(/\s+/g, ' ').trim();
+  let m = src.match(/(\d{1,2})(?::?(\d{2}))?\s*-\s*(\d{1,2})(?::?(\d{2}))?/);
+  if (!m) return "";
+  const sh = parseInt(m[1],10), sm = parseInt(m[2]||0,10);
+  const eh = parseInt(m[3],10), em = parseInt(m[4]||0,10);
+  const start = `${('0'+sh).slice(-2)}:${('0'+sm).slice(-2)}`;
+  const end = `${('0'+eh).slice(-2)}:${('0'+em).slice(-2)}`;
+  
+  let duration = (eh * 60 + em) - (sh * 60 + sm);
+  if (duration < 0) duration += 1440;
+  let breakStr = (duration > CONFIG.BREAK_THRESHOLD_MINUTES) ? "R1:00" : "R0:00";
+  return `${start}-${end}${breakStr}`;
+}
+
+/* ========================================================
+ * 【機能2】カレンダー自動登録用の処理（★固定オフセット安定版）
+ * ======================================================== */
+function showCalendarSyncDialog() {
+  const htmlStr = `
+    <!DOCTYPE html>
+    <html>
+      <head><base target="_top"><style>
+        body { font-family: 'Meiryo', sans-serif; padding: 20px; color: #333; }
+        h3 { margin-top: 0; color: #1976d2; border-bottom: 2px solid #1976d2; padding-bottom: 5px; }
+        .form-group { margin-bottom: 15px; } label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; }
+        select { padding: 10px; font-size: 14px; width: 100%; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        .btn-container { display: flex; gap: 10px; margin-top: 20px; }
+        button { padding: 12px; font-size: 15px; border: none; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; color: white; }
+        #syncBtn { background-color: #0277bd; } #syncBtn:disabled { background-color: #9e9e9e; }
+        #clearBtn { background-color: #d32f2f; } #clearBtn:disabled { background-color: #9e9e9e; }
+        #message { margin-top: 15px; font-weight: bold; text-align: center; min-height: 40px; font-size: 13px; white-space: pre-wrap;}
+      </style></head>
+      <body>
+        <h3>カレンダー同期ツール</h3>
+        <div class="form-group"><label>対象シートを選択</label><select id="sheetSelect"><option value="">読込中...</option></select></div>
+        <div class="form-group"><label>反映するスタッフを選択</label><select id="staffSelect"></select></div>
+        <div class="btn-container"><button id="syncBtn" onclick="runAction('sync')">予定を登録</button><button id="clearBtn" onclick="runAction('clear')">予定をクリア</button></div>
+        <div id="message"></div>
+        <script>
+          google.script.run.withSuccessHandler(function(sheets) {
+            var s = document.getElementById('sheetSelect'); s.innerHTML = '';
+            sheets.forEach(function(sh) { var o = document.createElement('option'); o.value = sh; o.text = sh; s.appendChild(o); });
+          }).getShiftSheetNamesForCalendar();
+          google.script.run.withSuccessHandler(function(list) {
+            var s = document.getElementById('staffSelect');
+            list.forEach(function(st) { var o = document.createElement('option'); o.value = st.email; o.text = st.name; o.dataset.name = st.name; s.appendChild(o); });
+          }).getStaffList();
+          function runAction(type) {
+            var sheet = document.getElementById('sheetSelect').value, staffSelect = document.getElementById('staffSelect'), email = staffSelect.value;
+            var name = staffSelect.options[staffSelect.selectedIndex].dataset.name;
+            if(!sheet || !email) return;
+            document.getElementById('syncBtn').disabled = true; document.getElementById('clearBtn').disabled = true;
+            document.getElementById('message').innerText = type==='sync' ? '処理中...しばらくお待ち下さい' : '削除中...';
+            document.getElementById('message').style.color='#333';
+            google.script.run.withSuccessHandler(function(r){ document.getElementById('syncBtn').disabled = false; document.getElementById('clearBtn').disabled = false; document.getElementById('message').innerText = r.message; document.getElementById('message').style.color='#2e7d32';}).withFailureHandler(function(e){document.getElementById('syncBtn').disabled = false; document.getElementById('clearBtn').disabled = false; document.getElementById('message').innerText = 'エラー: '+e.message; document.getElementById('message').style.color='#c62828';})[type==='sync'?'serverSyncCalendar':'serverClearCalendar'](sheet, name, email);
+          }
+        </script>
+      </body>
+    </html>`;
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(htmlStr).setWidth(380).setHeight(420), 'カレンダー同期');
+}
+
+function getShiftSheetNamesForCalendar() { return SpreadsheetApp.getActiveSpreadsheet().getSheets().map(s => s.getName()).filter(n => n.includes('シフト') && !n.includes('バイバイ')); }
+function getStaffList() { return CAL_CONFIG.STAFF_LIST; }
+
+function serverClearCalendar(sheetName, staffName, staffEmail) {
+  const cal = CalendarApp.getCalendarById(staffEmail);
+  if (!cal) throw new Error("アクセス権限がありません。");
+  const { year, month } = getYearMonthFromSheetName(sheetName);
+  const { sod, eod } = monthBoundsCal(year, month);
+  const stampPrefix = `[SYNC_KEY:${year}-${('0'+month).slice(-2)}-`;
+  const evs = cal.getEvents(sod, eod);
+  let deleted = 0, ops = 0;
+  for (const ev of evs) {
+    if ((ev.getDescription() || '').indexOf(stampPrefix) !== -1) { deleteEventSafeCal(ev); deleted++; ops = afterOpPauseCal(ops); }
+  }
+  return { success: true, message: `${staffName}さんの${month}月の予定を\n${deleted}件 クリアしました` };
+}
+
+function parseMemoForTasksCal(memoStr) {
+  if (!memoStr) return { timeTasks: [], textMemos: [] };
+  
+  const timeTasks = [];
+  const textMemos = [];
+  
+  const parts = memoStr.split(/[\/\n]/);
+  const normalize = (s) => String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[：:]/g, ':').replace(/[－ー〜−‐—]/g, '-');
+  const timeRegex = /(\d{1,2})(?::?(\d{2}))?\s*-\s*(\d{1,2})(?::?(\d{2}))?/;
+
+  for (let p of parts) {
+    p = p.trim();
+    if (!p) continue;
+    
+    const normP = normalize(p);
+    const match = normP.match(timeRegex);
+    
+    if (match) {
+      const startH = parseInt(match[1], 10), startM = parseInt(match[2] || 0, 10);
+      const endH = parseInt(match[3], 10), endM = parseInt(match[4] || 0, 10);
+      
+      let title = normP.replace(match[0], '').trim();
+      title = title.replace(/\s+/g, ' '); 
+      if (!title) title = "タスク";
+      
+      timeTasks.push({ title, startH, startM, endH, endM, original: p });
+    } else {
+      textMemos.push(p);
+    }
+  }
+  return { timeTasks, textMemos };
+}
+
+function serverSyncCalendar(sheetName, staffName, staffEmail) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
+  const cal = CalendarApp.getCalendarById(staffEmail);
+  if (!sh || !cal) throw new Error("シートが見つからないか、カレンダー権限がありません。");
+
+  const { year, month } = getYearMonthFromSheetName(sheetName);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const lastCol = sh.getLastColumn();
+  const data = sh.getRange(1, 1, Math.max(5, sh.getLastRow()), lastCol).getValues();
+  
+  const dateStartIdx = 2; 
+
+  const mergedStaffRowData = new Array(daysInMonth).fill("");
+  const mergedMemoRowData = new Array(daysInMonth).fill("");
+  let found = false;
+
+  // ★自動合算を廃止：設定からスタッフごとのメモ行のオフセット（相対位置）を取得
+  let memoOffset = 1; // デフォルトは1行下
+  const staffConfig = CAL_CONFIG.STAFF_LIST.find(s => s.name === staffName || staffName.includes(s.name));
+  if (staffConfig && staffConfig.memoOffset) {
+    memoOffset = staffConfig.memoOffset;
+  }
+
+  for (let i = 2; i < data.length; i++) {
+    const sName = String(data[i][0]).replace(/[\s　]/g, ""); 
+    const tName = staffName.replace(/[\s　]/g, "");          
+    if (sName && (sName === tName || tName.includes(sName) || sName.includes(tName))) {
+      found = true;
+      for (let d = 0; d < daysInMonth; d++) {
+        // 1. 基本シフトの取得
+        const cellValue = String(data[i][dateStartIdx + d] || "").trim();
+        mergedStaffRowData[d] = cellValue;
+        
+        // 2. メモ・タスクの取得（指定されたオフセット行を読む）
+        if (i + memoOffset < data.length) {
+          const memoValue = String(data[i + memoOffset][dateStartIdx + d] || "").trim();
+          mergedMemoRowData[d] = memoValue;
+        }
+      }
+      break; // ★1回見つけたら終了（予期せぬ行の巻き込みを防ぐ）
+    }
+  }
+  
+  if (!found) throw new Error(`A列に見つかりません`);
+
+  let created = 0, skipped = 0, ops = 0;
+
+  for (let d = 0; d < daysInMonth; d++) {
+    const day = d + 1;
+    const rawShift = mergedStaffRowData[d];
+    const rawMemo = mergedMemoRowData[d];
+    
+    if (!rawShift && !rawMemo) continue;
+
+    const {sod, eod} = dayBoundsCal(year, month, day);
+    const parsedTasks = parseMemoForTasksCal(rawMemo);
+    
+    let extraDesc = "";
+    if (parsedTasks.textMemos.length > 0) {
+      extraDesc = "\n\n【タスク・メモ】\n・" + parsedTasks.textMemos.join("\n・");
+    }
+
+    // 店舗による基本シフトの色分け判定（経堂＝赤、ひばり＝緑）
+    let shiftColor = CAL_CONFIG.COLORS.WORK;
+    if (rawMemo.includes("ひばり")) {
+      shiftColor = CalendarApp.EventColor.PALE_GREEN; 
+    } else if (rawMemo.includes("経堂")) {
+      shiftColor = CalendarApp.EventColor.PALE_RED;   
+    }
+
+    // ==========================================
+    // 1. 基本シフト行の処理
+    // ==========================================
+    if (rawShift) {
+      if (CAL_CONFIG.RE.PTO.test(rawShift)) {
+        const key = makeSyncKeyCal(year, month, day, 'PTO');
+        if (hasEventWithKeyCal(cal, sod, eod, key)) { skipped++; }
+        else {
+          const ev = createAllDayEventSafeCal(cal, '有休', sod, { description: makeDescriptionCal(key, rawShift + extraDesc, getTZCal()) });
+          if (CAL_CONFIG.COLORS.UNDEF) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.UNDEF)); 
+          safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+          created++; ops = afterOpPauseCal(ops);
+        }
+      }
+      else if (rawShift.includes("半休")) {
+        const range = parseTimeRangeCal(rawShift);
+        if (range) {
+          const { start, end } = buildDateRangeCal(year, month, day, range[0], range[1], range[2], range[3]);
+          const shiftKey = makeSyncKeyCal(year, month, day, 'SHIFT');
+          const title = `勤務 ${fmtRangeCal(start, end)}`;
+          if (!hasEventWithKeyCal(cal, startOfDayCal(start), endOfDayCal(start), shiftKey) && !existsSameSpanAndTitleCal(cal, start, end, title)) {
+            const ev = createEventSafeCal(cal, title, start, end, { description: makeDescriptionCal(shiftKey, rawShift + extraDesc, getTZCal()) });
+            safeCal(() => ev.setTransparency(CalendarApp.EventTransparency.TRANSPARENT)); 
+            if (shiftColor) safeCal(() => ev.setColor(shiftColor)); 
+            safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+            created++; ops = afterOpPauseCal(ops);
+          } else skipped++;
+          ensureOffDutyBlocksCal(cal, start, end);
+        }
+      } 
+      else if (CAL_CONFIG.RE.OFF.test(rawShift)) {
+        const key = makeSyncKeyCal(year, month, day, 'OFF');
+        if (hasEventWithKeyCal(cal, sod, eod, key)) { skipped++; }
+        else {
+          const ev = createAllDayEventSafeCal(cal, '公休', sod, { description: makeDescriptionCal(key, rawShift + extraDesc, getTZCal()) });
+          if (CAL_CONFIG.COLORS.OFF) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.OFF)); 
+          safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+          created++; ops = afterOpPauseCal(ops); 
+        }
+      }
+      else if (CAL_CONFIG.RE.TASK.test(rawShift) && !parseTimeRangeCal(rawShift)) {
+        const key = makeSyncKeyCal(year, month, day, 'TASK_ALLDAY');
+        if (hasEventWithKeyCal(cal, sod, eod, key)) { skipped++; }
+        else {
+          const ev = createAllDayEventSafeCal(cal, 'タスク(時間未定)', sod, { description: makeDescriptionCal(key, rawShift + extraDesc, getTZCal()) });
+          if (CAL_CONFIG.COLORS.UNDEF) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.UNDEF)); 
+          safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+          created++; ops = afterOpPauseCal(ops);
+        }
+      }
+      else {
+        const range = parseTimeRangeCal(rawShift);
+        if (range) {
+          const { start, end } = buildDateRangeCal(year, month, day, range[0], range[1], range[2], range[3]);
+          const shiftKey = makeSyncKeyCal(year, month, day, 'SHIFT');
+          const title = `勤務 ${fmtRangeCal(start, end)}`;
+          if (!hasEventWithKeyCal(cal, startOfDayCal(start), endOfDayCal(start), shiftKey) && !existsSameSpanAndTitleCal(cal, start, end, title)) {
+            const ev = createEventSafeCal(cal, title, start, end, { description: makeDescriptionCal(shiftKey, rawShift + extraDesc, getTZCal()) });
+            safeCal(() => ev.setTransparency(CalendarApp.EventTransparency.TRANSPARENT)); 
+            if (shiftColor) safeCal(() => ev.setColor(shiftColor)); 
+            safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+            created++; ops = afterOpPauseCal(ops);
+          } else skipped++;
+          ensureOffDutyBlocksCal(cal, start, end);
+        }
+      }
+    } else if (extraDesc) {
+      const key = makeSyncKeyCal(year, month, day, 'MEMO_ONLY');
+      if (hasEventWithKeyCal(cal, sod, eod, key)) { skipped++; }
+      else {
+         const ev = createAllDayEventSafeCal(cal, parsedTasks.textMemos.join(" / "), sod, { description: makeDescriptionCal(key, rawMemo, getTZCal()) });
+         if (CAL_CONFIG.COLORS.TASK) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.TASK)); 
+         safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+         created++; ops = afterOpPauseCal(ops);
+      }
+    }
+
+    // ==========================================
+    // 2. メモ行の時間指定タスクの処理（別予定として作成）
+    // ==========================================
+    let taskIdx = 0;
+    for (const t of parsedTasks.timeTasks) {
+      const taskKey = makeSyncKeyCal(year, month, day, 'TSK_' + taskIdx);
+      taskIdx++;
+      const { start, end } = buildDateRangeCal(year, month, day, t.startH, t.startM, t.endH, t.endM);
+      const title = t.title; 
+
+      if (!hasEventWithKeyCal(cal, startOfDayCal(start), endOfDayCal(start), taskKey) && !existsSameSpanAndTitleCal(cal, start, end, title)) {
+        const ev = createEventSafeCal(cal, title, start, end, { description: makeDescriptionCal(taskKey, t.original, getTZCal()) });
+        if (CAL_CONFIG.COLORS.TASK) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.TASK)); 
+        safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC));
+        created++; ops = afterOpPauseCal(ops);
+      } else skipped++;
+    }
+  }
+  return { success: true, message: `${staffName}さんの予定を作成しました！\n（新規: ${created}件 / ｽｷｯﾌﾟ: ${skipped}件）` };
+}
+
+function ensureOffDutyBlocksCal(cal, shiftStart, shiftEnd) {
+  const sod = startOfDayCal(shiftStart), eod = endOfDayCal(shiftEnd);
+  if ((shiftStart - sod)/60000 >= CAL_CONFIG.MIN_BLOCK_MINUTES) {
+    const key = makeSyncKeyCal(shiftStart.getFullYear(), shiftStart.getMonth()+1, shiftStart.getDate(), 'OFF_BEFORE');
+    if (!hasEventWithKeyCal(cal, sod, shiftStart, key)) { 
+      const ev = createEventSafeCal(cal, '×', sod, shiftStart, { description: makeDescriptionCal(key, 'ブロック', getTZCal()) }); 
+      if (CAL_CONFIG.COLORS.BLOCK) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.BLOCK)); 
+      safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC)); 
+    }
+  }
+  if ((eod - shiftEnd)/60000 >= CAL_CONFIG.MIN_BLOCK_MINUTES) {
+    const key = makeSyncKeyCal(shiftEnd.getFullYear(), shiftEnd.getMonth()+1, shiftEnd.getDate(), 'OFF_AFTER');
+    if (!hasEventWithKeyCal(cal, shiftEnd, eod, key)) { 
+      const ev = createEventSafeCal(cal, '×', shiftEnd, eod, { description: makeDescriptionCal(key, 'ブロック', getTZCal()) }); 
+      if (CAL_CONFIG.COLORS.BLOCK) safeCal(() => ev.setColor(CAL_CONFIG.COLORS.BLOCK)); 
+      safeCal(() => ev.setVisibility(CalendarApp.Visibility.PUBLIC)); 
+    }
+  }
+}
+
+function withRetryCal(fn, label) {
+  let delay = CAL_CONFIG.BACKOFF_BASE_MS;
+  for (let i = 0; i < CAL_CONFIG.MAX_RETRY; i++) {
+    try { const res = fn(); if (CAL_CONFIG.THROTTLE_MS) Utilities.sleep(CAL_CONFIG.THROTTLE_MS); return res; }
+    catch (e) { if (/creating or deleting too many calendars?|too many .*events|Service invoked too many times|Rate Limit/i.test(String(e))) { Utilities.sleep(delay + Math.floor(Math.random()*200)); delay *= 2; continue; } throw e; }
+  }
+  throw new Error(`${label} failed due to rate limit`);
+}
+
+function createEventSafeCal(cal, t, s, e, o) { return withRetryCal(() => cal.createEvent(t, s, e, o), 'createEvent'); }
+function createAllDayEventSafeCal(cal, t, d, o) { return withRetryCal(() => cal.createAllDayEvent(t, d, o), 'createAllDayEvent'); }
+function deleteEventSafeCal(ev) { return withRetryCal(() => { ev.deleteEvent(); return true; }, 'deleteEvent'); }
+function safeCal(fn){ try { fn(); } catch(_) {} }
+function afterOpPauseCal(ops) { ops++; if (ops % CAL_CONFIG.PAUSE_EVERY_N_EVENTS === 0) Utilities.sleep(CAL_CONFIG.PAUSE_MS); return ops; }
+function getYearMonthFromSheetName(name) { let y = new Date().getFullYear(), m = new Date().getMonth() + 1, mt = name.match(/(\d{4})年(\d{1,2})月/); if (mt) { y = parseInt(mt[1], 10); m = parseInt(mt[2], 10); } return { year: y, month: m }; }
+function monthBoundsCal(y, m){ return {sod: new Date(y, m-1, 1, 0,0,0,0), eod: new Date(y, m, 0, 23,59,59,999)}; }
+function dayBoundsCal(y, m, d) { return { sod: new Date(y, m - 1, d, 0, 0, 0, 0), eod: new Date(y, m - 1, d, 23, 59, 59, 999) }; }
+function startOfDayCal(dt){ return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 0,0,0,0); }
+function endOfDayCal(dt){ return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 23,59,59,999); }
+function getTZCal(){ return Session.getScriptTimeZone() || 'Asia/Tokyo'; }
+function makeSyncKeyCal(y, m, d, type) { return `${y}-${('0'+m).slice(-2)}-${('0'+d).slice(-2)}:${type}`; }
+function makeDescriptionCal(key, ex, tz) { return `[SYNC_KEY:${key}]\n原文: ${ex}\n同期: ${Utilities.formatDate(new Date(), tz, 'yyyy/MM/dd HH:mm:ss')}`; }
+function hasEventWithKeyCal(cal, f, t, key) { return cal.getEvents(f, t).some(ev => (ev.getDescription() || '').indexOf(`[SYNC_KEY:${key}]`) !== -1); }
+function existsSameSpanAndTitleCal(cal, s, e, t) { return cal.getEvents(s, e).some(ev => ev.getStartTime().getTime() === s.getTime() && ev.getEndTime().getTime() === e.getTime() && (ev.getTitle() || '') === t); }
+
+// ★修正：エラーの原因だった「inputStr」を正しい引数名「s」に修正しました
+function parseTimeRangeCal(s) {
+  const src = String(s||'').replace(/\r?\n/g, ' ').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[：:]/g, ':').replace(/[－ー〜−‐—]/g, '-').replace(/\s+/g, ' ').trim();
+  let m = src.match(/(\d{1,2})(?::?(\d{2}))?\s*-\s*(\d{1,2})(?::?(\d{2}))?/);
+  if (m) return [parseInt(m[1],10), parseInt(m[2]||0,10), parseInt(m[3],10), parseInt(m[4]||0,10)];
+  return null;
+}
+
+function buildDateRangeCal(y, m, d, sh, sm, eh, em) {
+  let s = new Date(y, m - 1, d, sh === 24 ? 0 : sh, sm || 0), eD = d, eH = eh;
+  if (eh === 24) { eH = 0; eD += 1; }
+  let e = new Date(y, m - 1, eD, eH, em || 0);
+  if (e <= s) e = new Date(y, m - 1, eD + 1, eH, em || 0);
+  return { start: s, end: e };
+}
+function fmtRangeCal(s, e) { return `${('0'+s.getHours()).slice(-2)}:${('0'+s.getMinutes()).slice(-2)}〜${('0'+e.getHours()).slice(-2)}:${('0'+e.getMinutes()).slice(-2)}`; }
