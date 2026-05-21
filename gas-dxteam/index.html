@@ -1,167 +1,1270 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <base target="_top">
-  <meta charset="UTF-8" />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Noto Sans JP', system-ui, sans-serif; background: #f4f6f9; color: #1a1a2e; line-height: 1.6; }
-    .app-header { background: linear-gradient(135deg, #1e3a5f, #2563eb); color: #fff; padding: 1.25rem 2rem; }
-    .app-header h1 { margin: 0; font-size: 1.35rem; }
-    .app-header p { margin: 0.25rem 0 0; font-size: 0.875rem; opacity: 0.9; }
-    main { max-width: 960px; margin: 0 auto; padding: 2rem 1.5rem; }
-    .card { background: #fff; border-radius: 12px; padding: 1.5rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 1.5rem; }
-    .card h2 { margin: 0 0 0.75rem; font-size: 1.1rem; color: #1e3a5f; }
-    .sub-text { font-size: 0.875rem; color: #64748b; margin: 0 0 1rem; }
-    .warn { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.875rem; margin-bottom: 1rem; }
-    .slot-count { font-size: 0.9rem; color: #1e3a5f; margin: 0 0 1rem; }
-    .slot-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .slot-table th, .slot-table td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #e2e8f0; }
-    .slot-table th { background: #f8fafc; color: #475569; }
-    .date-group-title { font-weight: 600; color: #1e3a5f; margin: 1rem 0 0.5rem; font-size: 0.9rem; }
-    .btn { display: inline-block; padding: 0.35rem 0.65rem; border-radius: 8px; font-size: 0.8rem; color: #2563eb; border: 1px solid #2563eb; background: #fff; text-decoration: none; }
-    .loading, .empty { text-align: center; padding: 1.5rem; color: #64748b; }
-    .error { background: #fef2f2; color: #b91c1c; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.875rem; }
-    details.member-box { border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 0.75rem; }
-    details.member-box summary { padding: 0.75rem 1rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; list-style: none; }
-    details.member-box summary::-webkit-details-marker { display: none; }
-    details.member-box summary .count { color: #64748b; font-weight: 400; margin-left: 0.5rem; }
-    details.member-box .body { padding: 0 1rem 1rem; }
-    .event-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
-    .event-list li { padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9; }
-    .event-list .time { color: #64748b; margin-right: 0.5rem; }
-    .event-list .title { color: #1e293b; }
-    .event-note { font-size: 0.8rem; color: #b45309; margin: 0 0 0.5rem; }
-    .member-error { font-size: 0.85rem; color: #b91c1c; }
-  </style>
-</head>
-<body>
-  <header class="app-header">
-    <h1>DXチーム 全員空き時間</h1>
-    <p>5名の予定を照合 → 全員空きの時間 ＋ 各メンバーの予定一覧</p>
-  </header>
-  <main id="app">
-    <div class="loading">5名のカレンダーを照合しています…</div>
-  </main>
-
-  <script>
-    var TZ = 'Asia/Tokyo';
-    var members = [];
-
-    function load() {
-      google.script.run
-        .withSuccessHandler(render)
-        .withFailureHandler(function (err) {
-          document.getElementById('app').innerHTML =
-            '<div class="error">' + esc(err.message || String(err)) + '</div>';
-        })
-        .getTeamAvailability();
-    }
-
-    function render(data) {
-      members = data.members || [];
-      var slots = data.slots || [];
-      var cfg = data.config || {};
-      var schedules = data.memberSchedules || [];
-      var warnings = data.accessWarnings || [];
-      var bh = cfg.businessHours || { start: '09:00', end: '18:00' };
-
-      var warnHtml = '';
-      if (warnings.length) {
-        warnHtml = '<div class="warn"><strong>カレンダー共有の確認</strong><ul>' +
-          warnings.map(function (w) {
-            return '<li>' + esc(w.email) + ': ' + esc(w.reason) + '</li>';
-          }).join('') +
-          '</ul></div>';
-      }
-
-      var slotsHtml;
-      if (slots.length === 0) {
-        slotsHtml = '<div class="empty">今後' + (cfg.lookaheadDays || 14) + '日間・平日' + bh.start + '〜' + bh.end +
-          'の範囲で、5名<strong>全員</strong>が同時に空いている30分枠はありません。<br>下の「各メンバーの予定」で、誰の何が埋まっているか確認できます。</div>';
-      } else {
-        slotsHtml = '<p class="slot-count">全員空き: <strong>' + slots.length + '</strong> 枠</p>';
-        groupSlotsByDate(slots).forEach(function (entry) {
-          var daySlots = entry[1];
-          slotsHtml += '<div class="date-group-title">' + formatSlotDate(daySlots[0].start) + '</div>';
-          slotsHtml += '<table class="slot-table"><thead><tr><th>開始</th><th>終了</th><th></th></tr></thead><tbody>';
-          daySlots.forEach(function (s) {
-            slotsHtml += '<tr><td>' + formatSlotTime(s.start) + '</td><td>' + formatSlotTime(s.end) + '</td>';
-            slotsHtml += '<td><a class="btn" href="' + meetingUrl(s) + '" target="_blank">会議を作成</a></td></tr>';
-          });
-          slotsHtml += '</tbody></table>';
-        });
-      }
-
-      var schedulesHtml = schedules.map(function (ms) {
-        var summary = esc(ms.name) + '<span class="count">（' + (ms.eventCount || 0) + '件）</span>';
-        var body = '';
-        if (ms.error) {
-          body = '<p class="member-error">' + esc(ms.error) + '</p>';
-        }
-        if (ms.note) {
-          body += '<p class="event-note">' + esc(ms.note) + '</p>';
-        }
-        if (ms.events && ms.events.length) {
-          body += '<ul class="event-list">';
-          ms.events.forEach(function (ev) {
-            var timeLabel = ev.allDay
-              ? '終日'
-              : formatSlotDate(ev.start) + ' ' + formatSlotTime(ev.start) + '〜' + formatSlotTime(ev.end);
-            body += '<li><span class="time">' + esc(timeLabel) + '</span><span class="title">' + esc(ev.title) + '</span></li>';
-          });
-          body += '</ul>';
-        } else if (!ms.error) {
-          body += '<p class="event-note">この期間に予定はありません（または未共有）</p>';
-        }
-        return '<details class="member-box"><summary>' + summary + '</summary><div class="body">' + body + '</div></details>';
-      }).join('');
-
-      document.getElementById('app').innerHTML =
-        warnHtml +
-        '<div class="card"><h2>全員が空いている時間</h2>' +
-        '<p class="sub-text">今後 ' + (cfg.lookaheadDays || 14) + ' 日間 ／ 平日 ' + bh.start + '〜' + bh.end +
-        ' ／ ' + (cfg.slotDurationMinutes || 30) + ' 分枠。1人でも予定があれば除外。</p>' +
-        slotsHtml + '</div>' +
-        '<div class="card"><h2>各メンバーの予定</h2>' +
-        '<p class="sub-text">誰がいつ埋まっているか（予定名）を確認できます。名前をクリックで開閉。</p>' +
-        schedulesHtml + '</div>';
-    }
-
-    function formatSlotDate(iso) {
-      if (!iso) return '';
-      return new Date(iso).toLocaleDateString('ja-JP', { timeZone: TZ, month: 'short', day: 'numeric', weekday: 'short' });
-    }
-    function formatSlotTime(iso) {
-      if (!iso) return '';
-      return new Date(iso).toLocaleTimeString('ja-JP', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-    }
-    function groupSlotsByDate(slots) {
-      var groups = {};
-      slots.forEach(function (s) {
-        var key = new Date(s.start).toLocaleDateString('en-CA', { timeZone: TZ });
-        if (!groups[key]) groups[key] = [];
-        groups[key].push(s);
-      });
-      return Object.keys(groups).sort().map(function (k) { return [k, groups[k]]; });
-    }
-    function meetingUrl(slot) {
-      var fmt = function (iso) { return new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
-      var add = members.map(function (m) { return m.email; }).join(',');
-      return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' +
-        encodeURIComponent('【DXチーム】打ち合わせ') +
-        '&dates=' + fmt(slot.start) + '/' + fmt(slot.end) +
-        '&add=' + encodeURIComponent(add);
-    }
-    function esc(s) {
-      var d = document.createElement('div');
-      d.textContent = s == null ? '' : s;
-      return d.innerHTML;
-    }
-
-    load();
-  </script>
-</body>
-</html>
-
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #1a1c1e;
+      --surface: #292a2d;
+      --surface-2: #35363a;
+      --surface-3: #3c4043;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --line: #3c4043;
+      --gcal-blue: #8ab4f8;
+      --gcal-event: rgba(138, 180, 248, 0.22);
+      --gcal-event-hover: rgba(138, 180, 248, 0.32);
+      --gcal-accent: #8ab4f8;
+      --vivid: var(--gcal-blue);
+      --vivid-dim: rgba(138, 180, 248, 0.15);
+      --vivid-glow: 0 2px 12px rgba(138, 180, 248, 0.35);
+      --warn: #2d2e30;
+      --radius: 8px;
+      --radius-sm: 4px;
+      --split-gap: 1px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+      font-size: 14px;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell { max-width: 1480px; margin: 0 auto; padding: 0 1.75rem 3rem; }
+
+    header {
+      padding: 1.75rem 0 1.35rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1.25rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .brand-icon {
+      width: 2.25rem;
+      height: 2.25rem;
+      flex-shrink: 0;
+    }
+    .brand-text { min-width: 0; }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 500;
+      letter-spacing: 0;
+      line-height: 1.35;
+    }
+    .brand .sub {
+      margin: 0.3rem 0 0;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .brand .sub em {
+      font-style: normal;
+      color: var(--vivid);
+      font-weight: 600;
+    }
+    .meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .pill {
+      font-size: 0.75rem;
+      padding: 0.35rem 0.75rem;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+    }
+    .pill strong { color: var(--text); font-weight: 600; }
+
+    .alerts { margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
+    .warn {
+      background: var(--warn);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--vivid);
+      padding: 0.75rem 1rem;
+      font-size: 0.8125rem;
+      color: var(--muted);
+      border-radius: var(--radius);
+    }
+    .warn strong { color: var(--text); }
+    .warn ul { margin: 0.35rem 0 0; padding-left: 1.1rem; }
+
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--split-gap);
+      margin-top: 1.25rem;
+      min-height: calc(100vh - 220px);
+      border: 1px solid var(--line);
+      border-radius: calc(var(--radius) + 2px);
+      overflow: hidden;
+      background: var(--line);
+    }
+    @media (max-width: 960px) {
+      .split { grid-template-columns: 1fr; min-height: auto; }
+    }
+
+    .pane {
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      min-height: 480px;
+      max-height: calc(100vh - 200px);
+    }
+    @media (max-width: 960px) {
+      .pane { max-height: none; }
+    }
+    .pane-head {
+      padding: 1.15rem 1.35rem 1rem;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-2);
+      flex-shrink: 0;
+      display: flex;
+      gap: 0.85rem;
+      align-items: flex-start;
+    }
+    .pane-step {
+      flex-shrink: 0;
+      width: 2rem;
+      height: 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--gcal-blue);
+      background: var(--gcal-event);
+      border-radius: var(--radius-sm);
+    }
+    .pane-head-text { flex: 1; min-width: 0; }
+    .pane-tag {
+      display: inline-block;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-3);
+      border: 1px solid var(--line);
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      margin-bottom: 0.35rem;
+    }
+    .pane-head h2 {
+      margin: 0;
+      font-size: 1.0625rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .hint {
+      margin: 0.5rem 0 0;
+      font-size: 0.8125rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .pane-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem 1.35rem 1.5rem;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
+    }
+
+    /* Googleカレンダー風：日付ヘッダー＋予定ブロック */
+    .cal-day { margin-bottom: 1.35rem; }
+    .cal-day-head {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.55rem;
+      padding: 0.35rem 0.5rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .cal-day-head.is-today {
+      background: rgba(138, 180, 248, 0.08);
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      border-bottom-color: rgba(138, 180, 248, 0.35);
+    }
+    .cal-date-label {
+      font-size: 0.9375rem;
+      font-weight: 500;
+      color: var(--text);
+      letter-spacing: 0.02em;
+    }
+    .cal-date-label.dow-sat { color: #7cb9f8; }
+    .cal-date-label.dow-sun,
+    .cal-date-label.is-holiday { color: #f28b82; }
+    .next-slot-body .date-sat { color: #7cb9f8; }
+    .next-slot-body .date-sun,
+    .next-slot-body .date-holiday { color: #f28b82; }
+    .day-badge {
+      font-size: 0.625rem;
+      font-weight: 500;
+      padding: 0.12rem 0.45rem;
+      border-radius: 3px;
+      background: var(--gcal-event);
+      color: var(--gcal-blue);
+      margin-left: auto;
+    }
+    .cal-day-body {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .cal-event {
+      display: flex;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--gcal-event);
+      border: 1px solid transparent;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .cal-event:hover { background: var(--gcal-event-hover); }
+    .cal-event-accent {
+      width: 8px;
+      flex-shrink: 0;
+      background: var(--gcal-accent);
+    }
+    .cal-event-inner {
+      flex: 1;
+      min-width: 0;
+      padding: 0.55rem 0.7rem 0.6rem;
+    }
+    .cal-event-title {
+      font-size: 0.6875rem;
+      font-weight: 500;
+      color: var(--gcal-blue);
+      margin-bottom: 0.2rem;
+      opacity: 0.95;
+    }
+    .cal-event-time {
+      font-size: 0.875rem;
+      font-weight: 400;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .cal-slots-label {
+      font-size: 0.625rem;
+      color: var(--muted);
+      margin-top: 0.45rem;
+      margin-bottom: 0.3rem;
+    }
+    .cal-slots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .cal-slot,
+    .slot-btn {
+      appearance: none;
+      border: 1px solid rgba(138, 180, 248, 0.25);
+      background: rgba(60, 64, 67, 0.6);
+      color: var(--gcal-blue);
+      font-family: inherit;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      padding: 0.4rem 0.75rem;
+      border-radius: 4px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .cal-slot:hover,
+    .slot-btn:hover {
+      background: var(--gcal-blue);
+      color: #202124;
+    }
+    .next-slot {
+      display: flex;
+      align-items: flex-start;
+      gap: 0;
+      width: 100%;
+      text-align: left;
+      margin-bottom: 0.75rem;
+      padding: 0;
+      background: var(--gcal-event);
+      border: 1px solid rgba(138, 180, 248, 0.35);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      color: var(--text);
+      cursor: pointer;
+      overflow: hidden;
+      transition: background 0.15s;
+    }
+    .next-slot::before {
+      content: '';
+      width: 8px;
+      flex-shrink: 0;
+      align-self: stretch;
+      background: var(--gcal-accent);
+    }
+    .next-slot > span,
+    .next-slot-body {
+      flex: 1;
+      padding: 0.55rem 0.65rem;
+      font-size: 0.8125rem;
+    }
+    .next-slot:hover { background: var(--gcal-event-hover); }
+    .next-slot strong { color: var(--gcal-blue); font-weight: 500; }
+    .next-slot .next-hint { display: block; color: var(--muted); font-size: 0.6875rem; margin-top: 0.2rem; font-weight: 400; }
+
+    .section-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 0 0 0.5rem;
+      padding-bottom: 0.35rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .member-tools {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .tool-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .tool-btn:hover { color: var(--vivid); border-color: rgba(56,189,248,0.4); }
+
+    .picker-section { margin-bottom: 1.1rem; }
+    .picker-heading {
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 0.5rem;
+    }
+    .picker-heading.dx { color: #8ab4f8; }
+    .member-tools.staff-only { margin-top: 0.25rem; }
+
+    .members-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      margin-bottom: 0.5rem;
+    }
+    .member-chip {
+      display: grid;
+      grid-template-columns: 1.125rem 12px minmax(0, 1fr);
+      align-items: center;
+      column-gap: 0.65rem;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--line);
+      background: var(--surface-2);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .member-chip:has(input:checked) {
+      background: var(--gcal-event);
+      border-color: rgba(138, 180, 248, 0.4);
+    }
+    .cal-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      grid-column: 2;
+    }
+    .member-chip input {
+      grid-column: 1;
+      grid-row: 1;
+      width: 1.125rem;
+      height: 1.125rem;
+      margin: 0;
+      accent-color: var(--vivid);
+      cursor: pointer;
+      justify-self: center;
+    }
+    .member-name {
+      grid-column: 3;
+      font-size: 0.875rem;
+      font-weight: 400;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .member-status {
+      font-size: 0.6875rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-left: 0.5rem;
+      padding: 0.1rem 0.4rem;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      vertical-align: middle;
+    }
+    .member-chip.undecided { opacity: 0.4; pointer-events: none; }
+
+    .selected-banner {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 0.85rem;
+      padding: 0.5rem 0.65rem;
+      background: var(--bg);
+      border-radius: 6px;
+      border: 1px dashed var(--line);
+    }
+    .selected-banner strong { color: var(--vivid); }
+
+    .empty {
+      text-align: center;
+      padding: 2.5rem 1rem;
+      font-size: 0.875rem;
+      color: var(--muted);
+      border: 1px dashed var(--line);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+    }
+    .loading {
+      padding: 5rem 2rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    .loading::after {
+      content: '';
+      display: block;
+      width: 28px;
+      height: 28px;
+      margin: 1rem auto 0;
+      border: 2px solid var(--line);
+      border-top-color: var(--vivid);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error {
+      color: #fca5a5;
+      padding: 1rem;
+      border: 1px solid #4a2020;
+      background: #1a1010;
+      border-radius: var(--radius);
+    }
+
+    .viewer-banner {
+      margin-bottom: 1rem;
+      padding: 0.85rem 1rem;
+      border-radius: var(--radius);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: var(--vivid-dim);
+      font-size: 0.8125rem;
+    }
+    .viewer-banner strong { color: var(--vivid); }
+    .viewer-banner.warn-viewer {
+      border-color: var(--line);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .viewer-banner label {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+      cursor: pointer;
+    }
+
+    .pattern-block { margin-bottom: 1.1rem; }
+    .pattern-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+    .pattern-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--surface-3);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 0.45rem 0.85rem;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+    }
+    .pattern-btn:hover, .pattern-btn.active {
+      border-color: var(--vivid);
+      background: var(--vivid-dim);
+      color: var(--vivid);
+    }
+
+    .guest-box {
+      margin-bottom: 1rem;
+      padding: 0.85rem;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+    }
+    .guest-box label {
+      display: block;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      margin-bottom: 0.5rem;
+    }
+    .guest-input-row {
+      display: flex;
+      gap: 0.5rem;
+    }
+    .guest-input-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 0.5rem 0.65rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.8125rem;
+    }
+    .guest-input-row input:focus {
+      outline: none;
+      border-color: var(--vivid);
+    }
+    .guest-add-btn {
+      appearance: none;
+      border: 1px solid var(--vivid);
+      background: var(--vivid-dim);
+      color: var(--vivid);
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.5rem 0.85rem;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .extra-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin-top: 0.5rem;
+      min-height: 0.25rem;
+    }
+    .extra-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.6875rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--muted);
+    }
+    .extra-chip button {
+      appearance: none;
+      border: none;
+      background: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0;
+      line-height: 1;
+      font-size: 0.875rem;
+    }
+    .extra-chip button:hover { color: var(--vivid); }
+
+    .sub-block {
+      margin-bottom: 1.5rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .sub-block h3 {
+      margin: 0 0 0.65rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .pane-right .pane-body > .section-title:first-child { margin-top: 0; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="17" rx="2" fill="#3c4043" stroke="#9aa0a6" stroke-width="1"/>
+          <rect x="3" y="4" width="18" height="5" fill="#8ab4f8"/>
+          <circle cx="8" cy="14" r="1.5" fill="#f28b82"/>
+          <circle cx="12" cy="16" r="1.5" fill="#fdd663"/>
+          <circle cx="16" cy="13" r="1.5" fill="#81c995"/>
+        </svg>
+        <div class="brand-text">
+          <h1>DXチーム　スケジュール画面</h1>
+          <p class="sub"><em>MT申請用</em>ページ</p>
+        </div>
+      </div>
+      <div class="meta-bar" id="meta-bar">
+        <span class="pill" id="range-pill">読み込み中…</span>
+      </div>
+    </header>
+    <div id="alerts" class="alerts"></div>
+    <main id="app"><div class="loading">カレンダーを照合しています</div></main>
+  </div>
+
+  <script>
+    var TZ = 'Asia/Tokyo';
+    var state = {
+      dxTeam: [], staff: [], teamWindows: [],
+      dxAvailability: [], staffAvailability: [], guestAvailability: [],
+      config: {}, viewer: null, patterns: [], extraEmails: [], includeViewer: true,
+      availabilityByEmail: {}
+    };
+
+    var GCAL_COLORS = ['#7986cb', '#33b679', '#8e24aa', '#e67c73', '#039be5', '#f6bf26', '#f4511e', '#0b8043'];
+
+    function label(ms) {
+      return (ms && ms.name) || (ms && ms.email) || '';
+    }
+
+    function memberColorDot(email) {
+      var h = 0;
+      var e = email || '';
+      for (var i = 0; i < e.length; i++) h = ((h << 5) - h) + e.charCodeAt(i);
+      var c = GCAL_COLORS[Math.abs(h) % GCAL_COLORS.length];
+      return '<span class="cal-dot" style="background:' + c + '" aria-hidden="true"></span>';
+    }
+
+    /** 祝日（yyyy-MM-dd）— 表示範囲に合わせて追加可 */
+    var JP_HOLIDAYS = {
+      '2025-01-01': 1, '2025-01-13': 1, '2025-02-11': 1, '2025-02-23': 1, '2025-03-20': 1,
+      '2025-04-29': 1, '2025-05-03': 1, '2025-05-04': 1, '2025-05-05': 1, '2025-05-06': 1,
+      '2025-07-21': 1, '2025-08-11': 1, '2025-09-15': 1, '2025-09-23': 1, '2025-10-13': 1,
+      '2025-11-03': 1, '2025-11-23': 1, '2025-11-24': 1,
+      '2026-01-01': 1, '2026-01-12': 1, '2026-02-11': 1, '2026-02-23': 1, '2026-03-20': 1,
+      '2026-04-29': 1, '2026-05-03': 1, '2026-05-04': 1, '2026-05-05': 1, '2026-05-06': 1,
+      '2026-07-20': 1, '2026-08-11': 1, '2026-09-21': 1, '2026-09-22': 1, '2026-09-23': 1,
+      '2026-10-12': 1, '2026-11-03': 1, '2026-11-23': 1,
+      '2027-01-01': 1, '2027-01-11': 1, '2027-02-11': 1, '2027-02-23': 1, '2027-03-21': 1,
+      '2027-04-29': 1, '2027-05-03': 1, '2027-05-04': 1, '2027-05-05': 1, '2027-07-19': 1,
+      '2027-08-11': 1, '2027-09-20': 1, '2027-09-23': 1, '2027-10-11': 1, '2027-11-03': 1,
+      '2027-11-23': 1
+    };
+
+    function isJpHoliday(dateKey) {
+      return !!JP_HOLIDAYS[dateKey];
+    }
+
+    /** 6月5日（金） */
+    function formatDateLabel(dateKey) {
+      var d = new Date(dateKey + 'T12:00:00');
+      var month = parseInt(dateKey.slice(5, 7), 10);
+      var dayNum = parseInt(dateKey.slice(8, 10), 10);
+      var dow = d.toLocaleDateString('ja-JP', { timeZone: TZ, weekday: 'short' });
+      var label = month + '月' + dayNum + '日（' + dow + '）';
+      if (isJpHoliday(dateKey)) label += '・祝';
+      return label;
+    }
+
+    function dateLabelClass(dateKey) {
+      if (isJpHoliday(dateKey)) return 'cal-date-label is-holiday';
+      var w = new Date(dateKey + 'T12:00:00').getDay();
+      if (w === 6) return 'cal-date-label dow-sat';
+      if (w === 0) return 'cal-date-label dow-sun';
+      return 'cal-date-label';
+    }
+
+    function dateInlineClass(dateKey) {
+      if (isJpHoliday(dateKey)) return 'date-holiday';
+      var w = new Date(dateKey + 'T12:00:00').getDay();
+      if (w === 6) return 'date-sat';
+      if (w === 0) return 'date-sun';
+      return '';
+    }
+
+    function calDayHeadClass(dateKey) {
+      var today = todayKey();
+      var tomorrow = addDaysKey(today, 1);
+      var cls = 'cal-day-head';
+      if (dateKey === today || dateKey === tomorrow) cls += ' is-today';
+      return cls;
+    }
+
+    function findNextSlot(windows) {
+      var now = Date.now();
+      var best = null;
+      windows.forEach(function (w) {
+        (w.hourStarts || []).forEach(function (h) {
+          var t = new Date(h.start).getTime();
+          if (t >= now && (!best || t < new Date(best.start).getTime())) {
+            best = { window: w, slot: h };
+          }
+        });
+      });
+      return best;
+    }
+
+    function load() {
+      reloadAvailability(false);
+    }
+
+    function reloadAvailability(showLoading) {
+      if (showLoading) {
+        document.getElementById('app').innerHTML = '<div class="loading">カレンダーを照合しています</div>';
+      }
+      google.script.run
+        .withSuccessHandler(init)
+        .withFailureHandler(function (err) {
+          var msg = err.message || String(err);
+          var hint = '';
+          if (msg.indexOf('spreadsheets') >= 0 || msg.indexOf('SpreadsheetApp') >= 0 ||
+              msg.indexOf('スプレッドシート') >= 0) {
+            hint = '<p class="hint" style="margin-top:0.75rem;text-align:left">' +
+              '<strong>対処:</strong> GASエディタで <code>authorizeScopes</code> を選び「実行」→ ' +
+              '承認（スプレッドシート・カレンダー）→ ウェブアプリURLを開き直してください。</p>';
+          }
+          document.getElementById('app').innerHTML =
+            '<div class="error">' + esc(msg) + hint + '</div>';
+        })
+        .getTeamAvailability(JSON.stringify({ extraEmails: state.extraEmails || [] }));
+    }
+
+    function buildAvailabilityIndex() {
+      state.availabilityByEmail = {};
+      function addList(list) {
+        (list || []).forEach(function (m) {
+          if (m && m.email) state.availabilityByEmail[m.email] = m;
+        });
+      }
+      addList(state.dxAvailability);
+      addList(state.staffAvailability);
+      addList(state.guestAvailability);
+      if (state.viewer && state.viewer.email) {
+        state.availabilityByEmail[state.viewer.email] = {
+          email: state.viewer.email,
+          name: state.viewer.name || state.viewer.email,
+          status: state.viewer.inDxTeam ? 'ok' : 'guest',
+          windows: state.viewer.windows || [],
+        };
+      }
+    }
+
+    function init(data) {
+      state.dxTeam = data.dxTeam || [];
+      state.staff = data.staff || [];
+      state.staffCount = data.staffCount != null ? data.staffCount : state.staff.length;
+      state.teamWindows = data.teamWindows || [];
+      state.dxAvailability = data.dxAvailability || [];
+      state.staffAvailability = data.staffAvailability || [];
+      state.guestAvailability = data.guestAvailability || [];
+      state.config = data.config || {};
+      state.undecided = data.undecidedMembers || [];
+      state.warnings = data.accessWarnings || [];
+      state.viewer = data.viewer || { active: false };
+      state.patterns = data.patterns || [];
+      buildAvailabilityIndex();
+
+      document.getElementById('meta-bar').innerHTML =
+        '<span class="pill">' + esc(state.config.rangeLabel || '') + '</span>';
+      document.getElementById('alerts').innerHTML = warningsHtml();
+      renderPage();
+    }
+
+    function renderPage() {
+      var dxEmails = state.dxTeam.map(function (m) { return m.email; });
+      var nextTeam = findNextSlot(state.teamWindows);
+      var withYou = state.viewer.withTeamWindows || [];
+      var nextYou = findNextSlot(withYou);
+      var inviteAll = buildInviteEmails(dxEmails);
+
+      var leftBody = '';
+      if (state.viewer.active && withYou.length) {
+        leftBody += '<div class="sub-block"><h3>DXチーム5名 ＋ あなたが空く時間</h3>';
+        if (nextYou) leftBody += nextSlotBanner(nextYou, inviteAll);
+        leftBody += renderWindows(withYou, inviteAll) + '</div>';
+      }
+      leftBody += '<div class="sub-block"><h3>DXチーム5名が空く時間</h3>';
+      if (nextTeam) leftBody += nextSlotBanner(nextTeam, dxEmails);
+      leftBody += renderWindows(state.teamWindows, dxEmails) + '</div>';
+
+      document.getElementById('app').innerHTML =
+        '<div class="split">' +
+          '<section class="pane pane-left">' +
+            '<div class="pane-head">' +
+              '<span class="pane-step" aria-hidden="true">1</span>' +
+              '<div class="pane-head-text">' +
+                '<span class="pane-tag">全員予約</span>' +
+                '<h2>DXチーム全員で予約</h2>' +
+                '<p class="hint">コードで固定の<strong>DXチーム5名</strong>が同時に空いている時間（1時間枠）。</p>' +
+              '</div></div>' +
+            '<div class="pane-body" id="team-body">' + leftBody + '</div>' +
+          '</section>' +
+          '<section class="pane pane-right">' +
+            '<div class="pane-head">' +
+              '<span class="pane-step" aria-hidden="true">2</span>' +
+              '<div class="pane-head-text">' +
+                '<span class="pane-tag">選択して予約</span>' +
+                '<h2>メンバーを選んで予約</h2>' +
+                '<p class="hint">DXチーム・通常社員（シート<strong>メンバー</strong> ' + state.staffCount + '名）を選び、<strong>あなた</strong>＋追加招待との共通空きを表示します。</p>' +
+              '</div></div>' +
+            '<div class="pane-body">' +
+              renderViewerBanner() +
+              renderPatterns() +
+              renderGuestBox() +
+              renderMemberPicker() +
+              '<p class="section-title" style="margin-top:1.25rem">共通の空き時間</p>' +
+              '<div id="partial-panel"></div>' +
+            '</div>' +
+          '</section>' +
+        '</div>';
+
+      bindEvents();
+      updatePartialPanel();
+    }
+
+    function renderViewerBanner() {
+      if (!state.viewer || !state.viewer.active) {
+        return '<div class="viewer-banner warn-viewer">' +
+          '<strong>ログイン情報が取得できません</strong><br>' +
+          'デプロイの「実行ユーザー」を<strong>アクセスしているユーザー</strong>にすると、' +
+          '開いた人自身の予定も照合できます。</div>';
+      }
+      var name = state.viewer.name || state.viewer.email;
+      return '<div class="viewer-banner">' +
+        '<strong>あなた</strong>（' + esc(name) + '）の予定を<strong>自動で含めます</strong>' +
+        '<label><input type="checkbox" id="include-viewer" ' +
+        (state.includeViewer ? 'checked' : '') + ' /> 自分の予定を照合に含める</label></div>';
+    }
+
+    function renderPatterns() {
+      if (!state.patterns.length) return '';
+      var html = '<p class="section-title">よく使う組み合わせ</p><div class="pattern-block"><div class="pattern-row">';
+      state.patterns.forEach(function (p, i) {
+        html += '<button type="button" class="pattern-btn" data-pattern-index="' + i + '">' +
+          esc(p.label) + '</button>';
+      });
+      html += '</div></div>';
+      return html;
+    }
+
+    function renderGuestBox() {
+      var chips = (state.extraEmails || []).map(function (email) {
+        return '<span class="extra-chip">' + esc(email) +
+          '<button type="button" data-remove-extra="' + escAttr(email) + '" aria-label="削除">×</button></span>';
+      }).join('');
+      return '<p class="section-title">追加する招待先</p><div class="guest-box">' +
+        '<label for="extra-email-input">メールアドレス（他チームなど）</label>' +
+        '<div class="guest-input-row">' +
+        '<input type="email" id="extra-email-input" placeholder="例：名前@okamoto-group.co.jp" />' +
+        '<button type="button" class="guest-add-btn" id="btn-add-extra">追加</button>' +
+        '</div>' +
+        '<div class="extra-chips" id="extra-chips">' + chips + '</div>' +
+        '<p class="hint" style="margin:0.5rem 0 0">相手のカレンダーは<strong>閲覧権限の共有</strong>が必要です</p>' +
+        '</div>';
+    }
+
+    function buildInviteEmails(memberEmails) {
+      var emails = (memberEmails || []).slice();
+      if (state.includeViewer && state.viewer && state.viewer.email) {
+        if (emails.indexOf(state.viewer.email) < 0) emails.push(state.viewer.email);
+      }
+      (state.extraEmails || []).forEach(function (e) {
+        if (emails.indexOf(e) < 0) emails.push(e);
+      });
+      return emails;
+    }
+
+    function buildParticipantEmails(selectedMembers) {
+      return buildInviteEmails(selectedMembers);
+    }
+
+    function nextSlotBanner(item, emails) {
+      var dl = formatDateLabel(item.window.dateKey);
+      var t = item.slot.label;
+      var dc = dateInlineClass(item.window.dateKey);
+      return '<button type="button" class="next-slot slot-btn" data-start="' + escAttr(item.slot.start) +
+        '" data-end="' + escAttr(item.slot.end) + '" data-emails="' + escAttr(emails.join(',')) + '">' +
+        '<span class="next-slot-body"><strong>直近の空き</strong> ' +
+        '<span class="' + dc + '">' + esc(dl) + '</span> ' + esc(t) +
+        '<span class="next-hint">クリックで1時間の会議招待を作成</span></span></button>';
+    }
+
+    function warningsHtml() {
+      var h = '';
+      if (state.warnings.length) {
+        h += '<div class="warn"><strong>カレンダー共有の確認</strong>（閲覧できない人は空きに含められません）<ul>' +
+          state.warnings.map(function (w) {
+            var t = w.email || w.name || '';
+            var m = state.availabilityByEmail[t] || w;
+            return '<li>' + esc(label(m) || t) +
+              (w.reason ? ' — ' + esc(w.reason) : '') + '</li>';
+          }).join('') + '</ul></div>';
+      }
+      if (state.undecided.length) {
+        h += '<div class="warn"><strong>スケジュール未定</strong>（予定なし＝空き扱いしません）<ul>' +
+          state.undecided.map(function (u) {
+            return '<li>' + esc(label(u)) + '</li>';
+          }).join('') + '</ul></div>';
+      }
+      return h;
+    }
+
+    function dayBadge(dateKey) {
+      var today = todayKey();
+      var tomorrow = addDaysKey(today, 1);
+      if (dateKey === today) return '<span class="day-badge">今日</span>';
+      if (dateKey === tomorrow) return '<span class="day-badge">明日</span>';
+      return '';
+    }
+
+    function todayKey() {
+      return new Date().toLocaleDateString('en-CA', { timeZone: TZ });
+    }
+
+    function addDaysKey(key, n) {
+      var d = new Date(key + 'T12:00:00');
+      d.setDate(d.getDate() + n);
+      return d.toLocaleDateString('en-CA', { timeZone: TZ });
+    }
+
+    function renderWindows(windows, inviteEmails) {
+      if (!windows.length) {
+        return '<div class="empty">該当する空き時間はありません</div>';
+      }
+      var byDay = groupByDateKey(windows);
+      var html = '';
+      byDay.forEach(function (day) {
+        html += '<div class="cal-day">';
+        html += '<div class="' + calDayHeadClass(day.dateKey) + '">';
+        html += '<span class="' + dateLabelClass(day.dateKey) + '">' +
+          esc(formatDateLabel(day.dateKey)) + '</span>';
+        html += dayBadge(day.dateKey);
+        html += '</div><div class="cal-day-body">';
+        day.items.forEach(function (w) {
+          var slots = w.hourStarts || [];
+          if (!slots.length) return;
+          html += '<div class="cal-event cal-event-free">';
+          html += '<div class="cal-event-accent"></div>';
+          html += '<div class="cal-event-inner">';
+          html += '<div class="cal-event-time">' + formatTime(w.start) + ' – ' +
+            formatTime(w.end) + '</div>';
+          html += '<div class="cal-slots-label">開始時刻を選択（各1時間）</div>';
+          html += '<div class="cal-slots">';
+          slots.forEach(function (slot) {
+            html += slotButtonHtml(slot, inviteEmails);
+          });
+          html += '</div></div></div>';
+        });
+        html += '</div></div>';
+      });
+      return html;
+    }
+
+    function slotButtonHtml(slot, inviteEmails) {
+      return '<button type="button" class="cal-slot slot-btn" data-start="' + escAttr(slot.start) +
+        '" data-end="' + escAttr(slot.end) + '" data-emails="' + escAttr(inviteEmails.join(',')) + '">' +
+        esc(slot.label) + '</button>';
+    }
+
+    function renderMemberChips(list, role) {
+      var html = '';
+      (list || []).forEach(function (m) {
+        var und = m.status === 'undecided';
+        var cls = 'member-chip' + (und ? ' undecided' : '');
+        html += '<label class="' + cls + '" data-role="' + role + '">';
+        html += '<input type="checkbox" data-email="' + escAttr(m.email) + '"' +
+          (und ? ' disabled' : '') + ' />';
+        html += memberColorDot(m.email);
+        html += '<span class="member-name">' + esc(label(m)) +
+          (und ? '<span class="member-status">未定</span>' : '') + '</span>';
+        html += '</label>';
+      });
+      return html;
+    }
+
+    function renderMemberPicker() {
+      var html = '<p class="section-title">参加メンバー</p>';
+      html += '<div class="picker-section">';
+      html += '<p class="picker-heading dx">DXチーム（5名・コード固定）</p>';
+      html += '<div class="members-bar">' + renderMemberChips(state.dxAvailability, 'dx') + '</div>';
+      html += '</div>';
+      html += '<div class="picker-section">';
+      html += '<p class="picker-heading">通常社員（シート・50音順 ' + state.staffCount + '名）</p>';
+      html += '<div class="member-tools staff-only">';
+      html += '<button type="button" class="tool-btn" id="btn-select-staff">通常社員を全員選ぶ</button>';
+      html += '<button type="button" class="tool-btn" id="btn-clear">選択を解除</button>';
+      html += '</div>';
+      html += '<div class="members-bar">' + renderMemberChips(state.staffAvailability, 'staff') + '</div>';
+      html += '</div>';
+      return html;
+    }
+
+    function bindEvents() {
+      document.querySelectorAll('.member-chip input[type=checkbox]').forEach(function (cb) {
+        cb.addEventListener('change', updatePartialPanel);
+      });
+      bindSlotButtons(document);
+
+      var selStaff = document.getElementById('btn-select-staff');
+      var clear = document.getElementById('btn-clear');
+      if (selStaff) {
+        selStaff.addEventListener('click', function () {
+          document.querySelectorAll('.member-chip[data-role="staff"]:not(.undecided) input').forEach(function (cb) {
+            cb.checked = true;
+          });
+          updatePartialPanel();
+        });
+      }
+      if (clear) {
+        clear.addEventListener('click', function () {
+          document.querySelectorAll('.member-chip input').forEach(function (cb) {
+            cb.checked = false;
+          });
+          updatePartialPanel();
+        });
+      }
+
+      var incViewer = document.getElementById('include-viewer');
+      if (incViewer) {
+        incViewer.addEventListener('change', function () {
+          state.includeViewer = incViewer.checked;
+          updatePartialPanel();
+        });
+      }
+
+      document.querySelectorAll('.pattern-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          applyPattern(parseInt(btn.dataset.patternIndex, 10));
+        });
+      });
+
+      var addExtra = document.getElementById('btn-add-extra');
+      var extraInput = document.getElementById('extra-email-input');
+      if (addExtra && extraInput) {
+        addExtra.addEventListener('click', function () { addExtraEmail(extraInput.value); });
+        extraInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); addExtraEmail(extraInput.value); }
+        });
+      }
+      document.querySelectorAll('[data-remove-extra]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          removeExtraEmail(btn.getAttribute('data-remove-extra'));
+        });
+      });
+    }
+
+    function addExtraEmail(raw) {
+      var email = String(raw || '').trim().toLowerCase();
+      if (!email || email.indexOf('@') < 0) return;
+      if (state.extraEmails.indexOf(email) < 0) state.extraEmails.push(email);
+      reloadAvailability(true);
+    }
+
+    function removeExtraEmail(email) {
+      state.extraEmails = (state.extraEmails || []).filter(function (e) {
+        return e !== email;
+      });
+      reloadAvailability(true);
+    }
+
+    function applyPattern(index) {
+      var pat = state.patterns[index];
+      if (!pat) return;
+      document.querySelectorAll('.pattern-btn').forEach(function (b, i) {
+        b.classList.toggle('active', i === index);
+      });
+      document.querySelectorAll('.member-chip[data-role="dx"] input').forEach(function (cb) {
+        var ok = (pat.memberEmails || []).indexOf(cb.dataset.email) >= 0;
+        cb.checked = ok && !cb.disabled;
+      });
+      document.querySelectorAll('.member-chip[data-role="staff"] input').forEach(function (cb) {
+        cb.checked = false;
+      });
+      var extras = pat.extraEmails || [];
+      var changed = extras.length !== state.extraEmails.length;
+      if (!changed) {
+        extras.forEach(function (e) {
+          if (state.extraEmails.indexOf(e) < 0) changed = true;
+        });
+      }
+      state.extraEmails = extras.slice();
+      if (changed && extras.length) {
+        reloadAvailability(true);
+      } else {
+        updatePartialPanel();
+      }
+    }
+
+    function bindSlotButtons(root) {
+      (root.querySelectorAll ? root : document).querySelectorAll('.slot-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          openMeeting(btn.dataset.start, btn.dataset.end, btn.dataset.emails.split(',').filter(Boolean));
+        });
+      });
+    }
+
+    function updatePartialPanel() {
+      var selected = [];
+      document.querySelectorAll('.member-chip input:checked').forEach(function (cb) {
+        selected.push(cb.dataset.email);
+      });
+
+      var panel = document.getElementById('partial-panel');
+      if (!panel) return;
+
+      var participants = buildParticipantEmails(selected);
+      if (selected.length === 0 && (!state.extraEmails || !state.extraEmails.length)) {
+        panel.innerHTML = '<div class="empty">DXチームまたは通常社員を1名以上選ぶか、追加招待を入力してください</div>';
+        return;
+      }
+      if (participants.length === 0) {
+        panel.innerHTML = '<div class="empty">照合する参加者がいません</div>';
+        return;
+      }
+
+      var windows = intersectWindows(participants);
+      var names = participants.map(function (e) {
+        var m = state.availabilityByEmail[e];
+        return m ? label(m) : e;
+      });
+      var next = findNextSlot(windows);
+      var invite = buildInviteEmails(selected);
+
+      panel.innerHTML =
+        '<p class="selected-banner">参加：' + esc(names.join('、')) + '</p>' +
+        (next ? nextSlotBanner(next, invite) : '') +
+        renderWindows(windows, invite, 'partial');
+
+      bindSlotButtons(panel);
+    }
+
+    function intersectWindows(selectedEmails) {
+      if (!selectedEmails.length) return [];
+      var slotMaps = selectedEmails.map(function (email) {
+        var m = state.availabilityByEmail[email];
+        if (!m || m.status === 'undecided') {
+          return {};
+        }
+        var map = {};
+        (m.windows || []).forEach(function (w) {
+          (w.hourStarts || []).forEach(function (h) {
+            var key = w.dateKey + '|' + h.start;
+            map[key] = {
+              dateKey: w.dateKey,
+              start: w.start,
+              end: w.end,
+              durationMinutes: w.durationMinutes,
+              hourStart: h,
+            };
+          });
+        });
+        return map;
+      });
+
+      var keys = null;
+      slotMaps.forEach(function (map) {
+        var k = Object.keys(map);
+        if (keys === null) keys = k;
+        else keys = keys.filter(function (key) { return map[key]; });
+      });
+
+      var winMap = {};
+      (keys || []).forEach(function (key) {
+        var item = slotMaps[0][key];
+        var wk = item.dateKey + '|' + item.start;
+        if (!winMap[wk]) {
+          winMap[wk] = {
+            dateKey: item.dateKey,
+            start: item.start,
+            end: item.end,
+            durationMinutes: item.durationMinutes,
+            hourStarts: [],
+          };
+        }
+        winMap[wk].hourStarts.push(item.hourStart);
+      });
+
+      var result = Object.keys(winMap).map(function (k) { return winMap[k]; });
+      result.forEach(function (w) {
+        w.hourStarts.sort(function (a, b) {
+          return new Date(a.start) - new Date(b.start);
+        });
+      });
+      return result;
+    }
+
+    function groupByDateKey(windows) {
+      var map = {};
+      windows.forEach(function (w) {
+        if (!map[w.dateKey]) map[w.dateKey] = { dateKey: w.dateKey, items: [] };
+        map[w.dateKey].items.push(w);
+      });
+      return Object.keys(map).sort().map(function (k) { return map[k]; });
+    }
+
+    function openMeeting(startIso, endIso, emails) {
+      var fmt = function (iso) {
+        return new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+      };
+      var dxN = state.dxTeam.length;
+      var title = (dxN && emails.length >= dxN)
+        ? '【DXチーム】全員打ち合わせ'
+        : '【DXチーム】打ち合わせ';
+      var url = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' +
+        encodeURIComponent(title) +
+        '&dates=' + fmt(startIso) + '/' + fmt(endIso) +
+        '&add=' + encodeURIComponent(emails.filter(Boolean).join(','));
+      window.open(url, '_blank');
+    }
+
+    function formatDay(dateKey) {
+      return new Date(dateKey + 'T12:00:00').toLocaleDateString('ja-JP', {
+        timeZone: TZ, month: 'long', day: 'numeric', weekday: 'short',
+      });
+    }
+    function formatTime(iso) {
+      return new Date(iso).toLocaleTimeString('ja-JP', {
+        timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false,
+      });
+    }
+    function formatDur(min) {
+      var h = Math.floor(min / 60), m = min % 60;
+      if (h && m) return h + '時間' + m + '分';
+      if (h) return h + '時間';
+      return m + '分';
+    }
+    function esc(s) {
+      var d = document.createElement('div');
+      d.textContent = s == null ? '' : s;
+      return d.innerHTML;
+    }
+    function escAttr(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    }
+
+    load();
+  </script>
+</body>
+</html>
