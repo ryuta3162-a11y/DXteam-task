@@ -1,56 +1,48 @@
-# DXチーム 全員空き時間
+# DXteam-task
 
-**5名の Google カレンダーを突き合わせ、全員が同時に空いている時間だけ**を一覧表示するツールです。
-
-- Node.js 不要
-- GitHub Pages で画面を公開
-- カレンダー取得は Google Apps Script
-
-## 仕組み
-
-1. 5名それぞれの Google カレンダーから「予定あり」の時間を取得
-2. 5名分を合算（**1人でも予定が入っていればその時間は除外**）
-3. 残った時間＝**全員が空いている時間**を表で表示
-
-| 名前 | メール |
-|------|--------|
-| 笠原英樹 | h-kasahara@okamoto-group.co.jp |
-| 後藤智哉 | t-goto@okamoto-group.co.jp |
-| 初谷和帆 | k-hatsugai@okamoto-group.co.jp |
-| 渡邊将樹 | masaki-watanabe@okamoto-group.co.jp |
-| 日下竜太 | r-kusaka@okamoto-group.co.jp |
-
----
-
-## GitHub Pages で公開
-
-1. リポジトリを GitHub に push
-2. **Settings → Pages** → Branch: `main`、フォルダ: **`/docs`**
-3. 公開 URL 例: `https://（ユーザー名）.github.io/DXteam-task/`
-
-最初はデモモード（仮データ）で動作します。
-
----
-
-## Google カレンダー連携（Google Apps Script）
-
-1. [script.google.com](https://script.google.com) で新規プロジェクト
-2. `gas/Code.gs` を貼り付け
-3. **サービス** → **Google Calendar API** を追加
-4. **デプロイ** → ウェブアプリ（実行ユーザー: 自分、アクセス: 全員）
-5. 5名全員が、スクリプト実行者にカレンダーを **「予定の表示」** で共有
-6. `docs/config.js` を編集して push:
-
-```javascript
-MOCK_MODE: false,
-GAS_API_URL: 'https://script.google.com/macros/s/xxxxxxxx/exec',
-```
-
----
-
-## ファイル構成
+このリポジトリで管理する GAS は **2つだけ** です。ほかのフォルダのプロジェクトとは別軸です。
 
 ```
-docs/       … GitHub Pages（画面）
-gas/Code.gs … Google Apps Script にコピー
+DXteam-task/
+├── gas-dxteam/          … ① DXチーム「全員空き時間」Webアプリ
+├── gas-kyodo/           … ② 経堂・ひばりが丘（店舗シフト・レイバー・カレンダー）
+│   ├── CalendarAndAttendance.gs
+│   ├── LaborSchedule.gs
+│   └── source/          … 受領した原文テキスト（バックアップ）
+└── docs/                … 未使用（旧 GitHub Pages）
 ```
+
+## ① gas-dxteam（DXチーム）
+
+| 項目 | 内容 |
+|------|------|
+| 目的 | 5名の Google カレンダーから **全員が空いている時間** を表示 |
+| GAS | script.google.com で **専用プロジェクト** を新規作成 |
+| ファイル | `Code.gs` + `index.html` |
+| デプロイ | **ウェブアプリ** |
+
+→ [gas-dxteam/README.md](./gas-dxteam/README.md)
+
+## ② gas-kyodo（共同店・店舗）
+
+| 項目 | 内容 |
+|------|------|
+| 目的 | シフト表 → レイバー作成、勤怠貼り付け、カレンダー同期 |
+| GAS | **店舗用スプレッドシートに紐づく既存プロジェクト** |
+| ファイル | `CalendarAndAttendance.gs` + `LaborSchedule.gs` |
+| デプロイ | スプレッドシート拡張（メニューから実行） |
+
+→ [gas-kyodo/README.md](./gas-kyodo/README.md)
+
+## 送っていただいた2ファイルの紐付け
+
+| テキスト | 配置先 |
+|----------|--------|
+| GS ファイル　データ | `gas-kyodo/CalendarAndAttendance.gs` |
+| レイバー作成 | `gas-kyodo/LaborSchedule.gs` |
+
+どちらも **店舗用** です。DXチーム用ではありません。
+
+## GitHub
+
+ソースのバックアップ用。公開は各 GAS の URL（dxteam）またはスプレッドシート（kyodo）です。
