@@ -16,12 +16,12 @@
       /* Borders */
       --border: #202124;
       --border-light: #202124;
-      --border-soft: #c8ccd0;
+      --border-soft: #5f6368;
 
       /* Text */
       --text: #202124;
-      --text-2: #3c4043;
-      --muted: #5f6368;
+      --text-2: #2f3133;
+      --muted: #4a4d52;
 
       /* Brand (Google Blue) */
       --primary: #1a73e8;
@@ -315,36 +315,6 @@
     .notice-body p + p { margin-top: 0.2rem; }
     .notice strong { color: var(--primary); font-weight: 700; }
 
-    /* Options row */
-    .options-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.85rem 1.25rem;
-      align-items: center;
-      padding-top: 1rem;
-      margin-top: 1.1rem;
-      border-top: 2px solid var(--border);
-      font-size: 0.8125rem;
-      color: var(--text-2);
-    }
-    .count-pill {
-      font-size: 0.8125rem;
-      font-weight: 700;
-      padding: 0.3rem 0.85rem;
-      border-radius: 999px;
-      background: var(--text);
-      color: #fff;
-      letter-spacing: 0.02em;
-    }
-    .muted-summary {
-      font-size: 0.8125rem;
-      color: var(--text-2);
-      font-weight: 500;
-    }
-    .toggle-label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; color: var(--text-2); }
-    .toggle-label input { accent-color: var(--primary); margin: 0; }
-    .toggle-label small { color: var(--muted); font-size: 0.75rem; }
-
     /* ===== Alerts ===== */
     .alerts { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
     .warn {
@@ -397,66 +367,6 @@
       font-size: 0.875rem;
       font-weight: 500;
     }
-
-    /* ===== Next Slot ===== */
-    a.next-slot {
-      text-decoration: none;
-      color: #fff;
-    }
-    .next-slot {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      padding: 1.15rem 1.25rem;
-      background: var(--text);
-      border: 2px solid var(--border);
-      border-radius: var(--radius);
-      text-align: left;
-      cursor: pointer;
-      margin-bottom: 1.5rem;
-      font-size: 0.875rem;
-      transition: background 0.15s;
-    }
-    .next-slot:hover { background: #000; }
-    .next-slot-icon {
-      width: 2.4rem;
-      height: 2.4rem;
-      flex-shrink: 0;
-      border-radius: 50%;
-      background: var(--primary);
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-    }
-    .next-slot-icon svg { width: 1.1rem; height: 1.1rem; }
-    .next-slot-body { flex: 1; min-width: 0; }
-    .next-slot-title {
-      font-size: 0.6875rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: #8ab4f8;
-      margin-bottom: 0.15rem;
-    }
-    .next-slot-main {
-      font-size: 1rem;
-      font-weight: 500;
-      color: #fff;
-    }
-    .next-slot-main strong { color: #fff; margin-right: 0.5rem; font-weight: 700; }
-    .next-slot-sub {
-      font-size: 0.75rem;
-      color: rgba(255,255,255,0.72);
-      margin-top: 0.25rem;
-    }
-    .chevron {
-      color: #fff;
-      flex-shrink: 0;
-    }
-    .chevron svg { width: 1.25rem; height: 1.25rem; }
 
     /* ===== Day ===== */
     .day {
@@ -660,8 +570,7 @@
       line-height: 1.75rem;
       text-align: center;
     }
-    .slot-btn.is-reserving,
-    .next-slot.is-reserving {
+    .slot-btn.is-reserving {
       opacity: 0.6;
       pointer-events: none;
     }
@@ -679,30 +588,34 @@
     .modal {
       width: 100%;
       max-width: 36rem;
+      max-height: calc(100vh - 3rem);
+      overflow: auto;
       background: var(--surface);
       border: 2px solid var(--border);
       border-radius: var(--radius);
-      padding: 1.5rem;
+      padding: 1.25rem 1.25rem 1.15rem;
       box-shadow: var(--shadow-hover);
+      font-size: 14px;
     }
     .modal h2 {
       margin: 0 0 0.35rem;
       font-size: 1.125rem;
-      font-weight: 500;
+      font-weight: 700;
+      letter-spacing: 0.01em;
     }
     .modal .modal-when {
       font-size: 0.875rem;
-      color: var(--muted);
-      margin-bottom: 1rem;
+      color: var(--text-2);
+      margin-bottom: 0.85rem;
+      font-weight: 600;
     }
     .modal label {
       display: block;
-      font-size: 0.75rem;
+      font-size: 0.8125rem;
       font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-2);
-      margin-bottom: 0.35rem;
+      letter-spacing: 0.03em;
+      color: var(--text);
+      margin-bottom: 0.32rem;
     }
     .modal input[type="text"],
     .modal select,
@@ -714,9 +627,11 @@
       border-radius: var(--radius-sm);
       font-family: inherit;
       font-size: 0.9375rem;
-      margin-bottom: 0.9rem;
+      font-weight: 500;
+      margin-bottom: 0.72rem;
       background: #fff;
       color: var(--text);
+      line-height: 1.35;
     }
     .modal textarea {
       min-height: 6.5rem;
@@ -731,19 +646,172 @@
       border-color: var(--primary);
       box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.15);
     }
-    .modal .modal-members {
+    .field-hint {
+      margin: -0.2rem 0 0.68rem;
       font-size: 0.8125rem;
       color: var(--text-2);
-      margin-bottom: 1rem;
-      padding: 0.65rem 0.85rem;
-      background: var(--surface-2);
-      border-radius: var(--radius-sm);
+      line-height: 1.45;
+      font-weight: 500;
     }
+    .invite-members-box {
+      margin-bottom: 0.72rem;
+      border: 2px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.58rem 0.68rem;
+      max-height: 14rem;
+      overflow: auto;
+      background: #fff;
+    }
+    .invite-members-empty {
+      font-size: 0.8rem;
+      color: var(--muted);
+      padding: 0.2rem 0.1rem;
+    }
+    .invite-member-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      margin-bottom: 0.3rem;
+      cursor: pointer;
+      padding: 0.4rem 0.42rem 0.4rem 2.25rem;
+      line-height: 1.15;
+      border: 1px solid #d2d6db;
+      border-radius: 8px;
+      background: #fff;
+      transition: border-color 0.12s ease, background 0.12s ease;
+      min-height: 2.15rem;
+    }
+    .invite-member-item:last-child { margin-bottom: 0; }
+    .ui-check {
+      width: 1.08rem;
+      height: 1.08rem;
+      margin: 0;
+      appearance: none;
+      -webkit-appearance: none;
+      border: 2px solid #6c737c;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #ffffff 0%, #eef2f6 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 1px rgba(32,33,36,0.15);
+      position: absolute;
+      left: 0.68rem;
+      top: 50%;
+      transform: translateY(-50%);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .ui-check::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 0.56rem;
+      height: 0.33rem;
+      border-left: 2px solid #fff;
+      border-bottom: 2px solid #fff;
+      transform: translate(-46%, -58%) rotate(-45deg) scale(0);
+      transform-origin: center;
+      transition: transform 0.12s ease;
+    }
+    .ui-check:hover {
+      border-color: #4b5563;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(32,33,36,0.22);
+    }
+    .ui-check:checked {
+      border-color: #1a73e8;
+      background: linear-gradient(180deg, #3d8bff 0%, #1a73e8 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 1px 2px rgba(26,115,232,0.45);
+    }
+    .ui-check:checked::after {
+      transform: translate(-46%, -58%) rotate(-45deg) scale(1);
+    }
+    .ui-check:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(26,115,232,0.2), inset 0 1px 0 rgba(255,255,255,0.9);
+    }
+    .invite-member-text {
+      display: inline-flex;
+      align-items: center;
+      line-height: 1.12;
+      min-height: 1.08rem;
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      transform: translateY(3px);
+    }
+    .invite-member-text small {
+      color: #3c4043;
+      font-weight: 600;
+      font-size: 0.75rem;
+      line-height: 1.15;
+      display: inline-block;
+      margin-left: 0.38rem;
+      vertical-align: baseline;
+    }
+    .invite-member-item:has(.invite-member-check:checked) {
+      border-color: var(--primary);
+      background: #f5f9ff;
+    }
+    .team-choice-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+      gap: 0.52rem 0.65rem;
+      margin-bottom: 0.68rem;
+    }
+    .team-choice-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      border: 2px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 0.56rem 0.72rem 0.56rem 2.35rem;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color 0.12s ease, background 0.12s ease;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      line-height: 1.2;
+      min-height: 2.7rem;
+    }
+    .team-choice-check {
+      width: 1.15rem;
+      height: 1.15rem;
+      margin: 0;
+      flex-shrink: 0;
+      accent-color: var(--primary);
+    }
+    .team-choice-item:has(.team-choice-check:checked) {
+      border-color: var(--primary);
+      background: #f7fbff;
+    }
+    .team-choice-item .invite-member-text {
+      min-height: 1.08rem;
+      align-items: center;
+      transform: translateY(3px);
+    }
+    .invite-members-actions {
+      display: flex;
+      gap: 0.45rem;
+      margin-bottom: 0.55rem;
+    }
+    .mini-btn {
+      border: 2px solid var(--border-soft);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--text);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      padding: 0.2rem 0.65rem;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+    .mini-btn:hover { background: var(--surface-2); border-color: var(--text); }
     .modal-actions {
       display: flex;
       gap: 0.65rem;
       justify-content: flex-end;
-      margin-top: 0.35rem;
+      margin-top: 0.5rem;
     }
     .btn {
       font-family: inherit;
@@ -833,16 +901,12 @@
       <div class="notice">
         <span class="notice-icon">!</span>
         <div class="notice-body">
-          <p><strong>毎週木曜 17:00〜18:00</strong>の週次MT枠（2か月先まで予約可）</p>
+          <p><strong>毎週木曜 17:00〜18:00</strong></p>
         </div>
       </div>
       <div class="ctrl-section">
         <p class="ctrl-label">参加メンバー（全員必須）</p>
         <div id="team-roster" class="team-roster"></div>
-      </div>
-      <div class="options-row">
-        <span class="count-pill" id="count-pill">5名</span>
-        <span id="selected-summary" class="muted-summary"></span>
       </div>
     </div>
 
@@ -856,7 +920,7 @@
     var BUSINESS_END = '18:00';
     var BUSINESS_WEEKDAYS = [4];
     var MEETING_MIN = 60;
-    var REQUEST_TEAM_OPTIONS = [
+    var REQUEST_TEAM_OPTIONS_FALLBACK = [
       'QSC＆監査',
       '原価低減 JOYFIT',
       '原価低減 FIT365',
@@ -880,6 +944,7 @@
       viewer: { active: false, email: null, name: '' },
       config: {},
       successMessage: '',
+      memberDirectory: { teams: [], byTeam: {} },
     };
 
     var JP_HOLIDAYS = {
@@ -937,6 +1002,7 @@
       state.bookings = data.bookings || [];
       state.viewer = data.viewer || { active: false };
       state.config = data.config || {};
+      state.memberDirectory = (state.config && state.config.memberDirectory) || { teams: [], byTeam: {} };
 
       if (state.config.businessHours) {
         BUSINESS_START = state.config.businessHours.start || BUSINESS_START;
@@ -962,19 +1028,19 @@
 
     function renderTeamRoster() {
       var box = document.getElementById('team-roster');
-      var n = state.dxTeam.length;
-      box.innerHTML = state.dxTeam.map(function (m) {
+      var roleOrder = { leader: 0, subleader: 1, member: 2 };
+      var sorted = state.dxTeam.slice().sort(function (a, b) {
+        var ra = roleOrder[a.role] != null ? roleOrder[a.role] : 9;
+        var rb = roleOrder[b.role] != null ? roleOrder[b.role] : 9;
+        if (ra !== rb) return ra - rb;
+        return a.name.localeCompare(b.name, 'ja');
+      });
+      box.innerHTML = sorted.map(function (m) {
         return '<div class="team-member is-required">' +
           '<strong>' + esc(m.name) + '</strong>' +
           '<span class="team-role">' + esc(roleLabel(m.role)) + '</span>' +
           '</div>';
       }).join('');
-      var pill = document.getElementById('count-pill');
-      if (pill) pill.textContent = n + '名（全員）';
-      var summary = document.getElementById('selected-summary');
-      if (summary) {
-        summary.textContent = state.dxTeam.map(function (m) { return m.name; }).join('・');
-      }
     }
 
     function allDxEmails() {
@@ -1071,20 +1137,6 @@
         end.toLocaleTimeString('ja-JP', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
     }
 
-    function findNextSlot(days) {
-      var now = Date.now();
-      for (var i = 0; i < days.length; i++) {
-        for (var j = 0; j < days[i].slots.length; j++) {
-          var slot = days[i].slots[j];
-          if (slot.type !== 'free') continue;
-          if (new Date(slot.start).getTime() >= now) {
-            return { day: days[i], slot: slot };
-          }
-        }
-      }
-      return null;
-    }
-
     function renderBookedSlot(slot) {
       var teamName = (slot.booking && slot.booking.requesterTeam) ? slot.booking.requesterTeam : '未設定';
       var rescheduleButton = '';
@@ -1131,7 +1183,6 @@
     }
 
     var ARROW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
-    var NEXT_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>';
 
     function updateView() {
       var app = document.getElementById('app');
@@ -1153,25 +1204,6 @@
       if (state.config.slotHint) {
         html += '<p class="slot-hint-bar">' + esc(state.config.slotHint) + '</p>';
       }
-      var next = findNextSlot(days);
-      if (next) {
-        var nextNames = allDxMembers().map(function (m) { return m.name; }).join('・');
-        var month = dateMonth(next.day.dateKey);
-        var num = dateDayNum(next.day.dateKey);
-        html += '<button type="button" class="next-slot slot-reserve" data-start="' + escAttr(next.slot.start) +
-          '" data-end="' + escAttr(next.slot.end) +
-          '">' +
-          '<span class="next-slot-icon">' + NEXT_ICON_SVG + '</span>' +
-          '<span class="next-slot-body">' +
-          '<div class="next-slot-title">次のMT枠</div>' +
-          '<div class="next-slot-main"><strong>' + month + '月' + num + '日 ' +
-          esc(next.slot.label) + '〜' + esc(next.slot.endLabel) + '</strong></div>' +
-          '<div class="next-slot-sub">クリックで依頼登録（' + esc(nextNames) + '）</div>' +
-          '</span>' +
-          '<span class="chevron">' + ARROW_SVG + '</span>' +
-          '</button>';
-      }
-
       days.forEach(function (day) {
         html += '<div class="day">' + dayHeadHtml(day.dateKey) + '<div class="slots">';
         day.slots.forEach(function (slot) {
@@ -1233,12 +1265,16 @@
     }
 
     function openRequestModal(startIso, endIso) {
-      var names = allDxMembers().map(function (m) { return m.name; }).join('・');
       var when = formatSlotWhen(startIso, endIso);
       var defaultRequester = state.viewer && state.viewer.name ? state.viewer.name : '';
       var defaultRequesterEmail = state.viewer && state.viewer.email ? state.viewer.email : '';
-      var teamOptionsHtml = REQUEST_TEAM_OPTIONS.map(function (team) {
-        return '<option value="' + escAttr(team) + '">' + esc(team) + '</option>';
+      var teamOptions = (state.memberDirectory.teams && state.memberDirectory.teams.length) ?
+        state.memberDirectory.teams : REQUEST_TEAM_OPTIONS_FALLBACK;
+      var teamChoicesHtml = teamOptions.map(function (team, idx) {
+        return '<label class="team-choice-item">' +
+          '<input type="checkbox" class="team-choice-check ui-check" value="' + escAttr(team) + '" id="team-choice-' + idx + '" />' +
+          '<span class="invite-member-text">' + esc(team) + '</span>' +
+          '</label>';
       }).join('');
       var backdrop = document.createElement('div');
       backdrop.className = 'modal-backdrop';
@@ -1251,17 +1287,21 @@
         '<label for="requester-email">依頼者メール</label>' +
         '<input type="text" id="requester-email" value="' + escAttr(defaultRequesterEmail) + '" placeholder="例: tanaka@example.com" />' +
         '<label for="requester-team">チーム</label>' +
-        '<select id="requester-team">' +
-        '<option value="">選択してください</option>' +
-        teamOptionsHtml +
-        '</select>' +
+        '<div id="requester-team" class="team-choice-grid">' +
+        teamChoicesHtml +
+        '</div>' +
+        '<div class="invite-members-actions">' +
+        '<button type="button" class="mini-btn" id="member-select-all">○ 全選択</button>' +
+        '<button type="button" class="mini-btn" id="member-unselect-all">× 全解除</button>' +
+        '</div>' +
+        '<div id="invite-members" class="invite-members-box"><div class="invite-members-empty">チームを選択するとメンバーが表示されます</div></div>' +
         '<label for="request-content">内容</label>' +
         '<textarea id="request-content" placeholder="依頼内容を入力してください"></textarea>' +
+        '<p class="field-hint">※所属チーム選択後(複数可)☑をつけ外し、メンバーを選択してください。</p>' +
         '<label for="material-link">資料リンク（Googleスライド等）</label>' +
         '<input type="text" id="material-link" placeholder="例: https://docs.google.com/presentation/d/..." />' +
         '<label for="request-file">資料（添付）</label>' +
         '<input type="file" id="request-file" />' +
-        '<div class="modal-members">招待先（全員必須）: ' + esc(names) + '</div>' +
         '<div class="modal-actions">' +
         '<button type="button" class="btn" id="request-cancel">キャンセル</button>' +
         '<button type="button" class="btn btn-primary" id="request-submit">登録して招待する</button>' +
@@ -1275,11 +1315,65 @@
 
       var cancelBtn = backdrop.querySelector('#request-cancel');
       var submitBtn = backdrop.querySelector('#request-submit');
+      var teamEl = backdrop.querySelector('#requester-team');
       cancelBtn.addEventListener('click', function () { closeModal(backdrop); });
       submitBtn.addEventListener('click', function () {
         submitRequest(backdrop, startIso, endIso);
       });
+      teamEl.addEventListener('change', function () {
+        renderInviteMembers(backdrop, getSelectedTeams(teamEl));
+      });
+      backdrop.querySelector('#member-select-all').addEventListener('click', function () {
+        backdrop.querySelectorAll('.invite-member-check').forEach(function (el) { el.checked = true; });
+      });
+      backdrop.querySelector('#member-unselect-all').addEventListener('click', function () {
+        backdrop.querySelectorAll('.invite-member-check').forEach(function (el) { el.checked = false; });
+      });
       backdrop.querySelector('#requester-name').focus();
+    }
+
+    function getSelectedTeams(teamChoiceRoot) {
+      return Array.prototype.slice.call(teamChoiceRoot.querySelectorAll('.team-choice-check:checked'))
+        .map(function (opt) { return opt.value; });
+    }
+
+    function sortMembersForDisplay(teamName, members) {
+      if (teamName !== 'DX') return members.slice();
+      var pri = {
+        '初谷和帆': 0,
+        '笠原英樹': 1
+      };
+      return members.slice().sort(function (a, b) {
+        var pa = (pri[a.name] != null) ? pri[a.name] : 9;
+        var pb = (pri[b.name] != null) ? pri[b.name] : 9;
+        if (pa !== pb) return pa - pb;
+        return a.name.localeCompare(b.name, 'ja');
+      });
+    }
+
+    function renderInviteMembers(backdrop, teamNames) {
+      var box = backdrop.querySelector('#invite-members');
+      var byTeam = state.memberDirectory.byTeam || {};
+      var seen = {};
+      var members = [];
+      (teamNames || []).forEach(function (teamName) {
+        var ordered = sortMembersForDisplay(teamName, byTeam[teamName] || []);
+        ordered.forEach(function (m) {
+          if (seen[m.email]) return;
+          seen[m.email] = true;
+          members.push(m);
+        });
+      });
+      if (!members.length) {
+        box.innerHTML = '<div class="invite-members-empty">チームを選択するとメンバーが表示されます。</div>';
+        return;
+      }
+      box.innerHTML = members.map(function (m) {
+        return '<label class="invite-member-item">' +
+          '<input type="checkbox" class="invite-member-check ui-check" data-email="' + escAttr(m.email) + '" data-name="' + escAttr(m.name) + '" checked />' +
+          '<span class="invite-member-text">' + esc(m.name) + ' <small>(' + esc(m.email) + ')</small></span>' +
+          '</label>';
+      }).join('');
     }
 
     function closeModal(backdrop) {
@@ -1296,10 +1390,18 @@
       var submitBtn = backdrop.querySelector('#request-submit');
       var requesterName = (nameEl.value || '').trim();
       var requesterEmail = (requesterEmailEl.value || '').trim();
-      var requesterTeam = (teamEl.value || '').trim();
+      var selectedTeams = getSelectedTeams(teamEl);
+      var requesterTeam = selectedTeams.join('・');
       var requestContent = (contentEl.value || '').trim();
       var materialLink = (materialLinkEl.value || '').trim();
+      var selectedMembers = [];
       var file = fileEl.files && fileEl.files[0] ? fileEl.files[0] : null;
+      backdrop.querySelectorAll('.invite-member-check:checked').forEach(function (el) {
+        selectedMembers.push({
+          email: (el.getAttribute('data-email') || '').trim(),
+          name: (el.getAttribute('data-name') || '').trim(),
+        });
+      });
 
       if (!requesterName) {
         alert('依頼者の名前を入力してください。');
@@ -1312,8 +1414,12 @@
         return;
       }
       if (!requesterTeam) {
-        alert('チームを選択してください。');
+        alert('チームを1つ以上選択してください。');
         teamEl.focus();
+        return;
+      }
+      if (!selectedMembers.length) {
+        alert('招待するメンバーを1名以上選択してください。');
         return;
       }
 
@@ -1328,6 +1434,8 @@
           requesterName: requesterName,
           requesterEmail: requesterEmail,
           requesterTeam: requesterTeam,
+          inviteEmails: selectedMembers.map(function (m) { return m.email; }),
+          inviteNames: selectedMembers.map(function (m) { return m.name; }),
           requestContent: requestContent,
           materialLink: materialLink,
           attachment: filePayload,

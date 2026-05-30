@@ -23,6 +23,11 @@ var TEAM = {
 /** 予約台帳（空の場合は初回 createBooking/getTeamAvailability で自動作成） */
 var BOOKING_SPREADSHEET_ID = '';
 var BOOKING_SHEET_NAME = '\u4e88\u7d04';
+/** メンバー台帳（A:名前 / B:メール / C:チーム） */
+// ここに「メンバー」シートが入っているスプレッドシートIDを入れる（URLの /d/{ここ}/edit）
+// 例: var MEMBER_SPREADSHEET_ID = '1AbCdeFg...';
+var MEMBER_SPREADSHEET_ID = '11t29ItUPnHTYu2FW1LLFvfDcJn_D77jCygbYLPb4eeM';
+var MEMBER_SHEET_NAME = '\u30e1\u30f3\u30d0\u30fc';
 function authorizeScopes() {
   getBookingSpreadsheetId_();
   CalendarApp.getDefaultCalendar().getName();
@@ -124,6 +129,39 @@ function getBookingSheet_() {
   return ensureBookingSheet_(ss);
 }
 
+function getMemberSheet_() {
+  var props = PropertiesService.getScriptProperties();
+  var memberId = MEMBER_SPREADSHEET_ID || props.getProperty('MEMBER_SPREADSHEET_ID') || getBookingSpreadsheetId_();
+  var ss = SpreadsheetApp.openById(memberId);
+  var sheet = ss.getSheetByName(MEMBER_SHEET_NAME);
+  if (!sheet) {
+    throw new Error('\u30e1\u30f3\u30d0\u30fc\u30b7\u30fc\u30c8\u304c\u3042\u308a\u307e\u305b\u3093\u3002\u53c2\u7167\u4e2dSpreadsheetID: ' + memberId + ' / A:\u540d\u524d / B:\u30e1\u30fc\u30eb / C:\u30c1\u30fc\u30e0 \u3067\u300c' + MEMBER_SHEET_NAME + '\u300d\u30b7\u30fc\u30c8\u3092\u4f5c\u6210\u3057\u3066\u304f\u3060\u3055\u3044\u3002');
+  }
+  return sheet;
+}
+
+function loadMemberDirectory_() {
+  var sheet = getMemberSheet_();
+  var values = sheet.getDataRange().getValues();
+  var teams = [];
+  var byTeam = {};
+  var seen = {};
+  for (var r = 1; r < values.length; r++) {
+    var name = String(values[r][0] || '').trim();
+    var email = normalizeEmail_(values[r][1]);
+    var team = String(values[r][2] || '').trim();
+    if (!name || !email || !team) continue;
+    if (!byTeam[team]) {
+      byTeam[team] = [];
+      teams.push(team);
+    }
+    if (seen[email]) continue;
+    seen[email] = true;
+    byTeam[team].push({ name: name, email: email });
+  }
+  return { teams: teams, byTeam: byTeam };
+}
+
 function parseIsoDate_(iso) {
   return new Date(iso);
 }
@@ -218,6 +256,7 @@ function getTeamAvailability() {
   var range = getAvailabilityRange_();
   var viewerEmail = getViewerEmail_();
   var bookings = loadBookings_(range.start, range.end);
+  var memberDirectory = loadMemberDirectory_();
   var enrichedBookings = bookings.map(function (b) {
     b.canReschedule = !!viewerEmail && b.bookerEmail === viewerEmail;
     return b;
@@ -244,8 +283,9 @@ function getTeamAvailability() {
       timezone: TEAM.timezone,
       tzOffset: TEAM.tzOffset,
       defaultTitle: TEAM.defaultTitle,
-      slotHint: '\u6bce\u9031\u6728\u66dc 17:00\u301c18:00\uff08\u67a0\u3092\u30af\u30ea\u30c3\u30af\u2192\u4f9d\u983c\u5185\u5bb9\u767b\u9332\u30fb\u62db\u5f85\u30fb\u30e1\u30fc\u30eb\u901a\u77e5\uff09',
+      slotHint: '',
       teamCount: TEAM.dxTeam.length,
+      memberDirectory: memberDirectory,
     },
   };
 }
@@ -270,6 +310,8 @@ function reserveSlot(payload) {
     var requesterTeam = String(req.requesterTeam || '').trim();
     var requestContent = String(req.requestContent || '').trim();
     var materialLink = String(req.materialLink || '').trim();
+    var inviteEmails = uniqueEmails_(req.inviteEmails || []);
+    var inviteNames = req.inviteNames || [];
     var attachment = req.attachment || null;
 
     if (!startIso || !endIso) throw new Error('\u65e5\u6642\u304c\u6307\u5b9a\u3055\u308c\u3066\u3044\u307e\u305b\u3093\u3002');
@@ -286,8 +328,16 @@ function reserveSlot(payload) {
       throw new Error('\u3053\u306e\u6642\u9593\u306f\u65e2\u306b\u4e88\u7d04\u304c\u5165\u3063\u3066\u3044\u307e\u3059\uff082\u91cd\u4e88\u7d04\u9632\u6b62\uff09\u3002');
     }
 
-    var memberEmails = TEAM.dxTeam.map(function (m) { return normalizeEmail_(m.email); });
-    var memberNames = TEAM.dxTeam.map(function (m) { return m.name; });
+    var memberDirectory = loadMemberDirectory_();
+    var emailToName = {};
+    memberDirectory.teams.forEach(function (teamName) {
+      (memberDirectory.byTeam[teamName] || []).forEach(function (m) {
+        emailToName[m.email] = m.name;
+      });
+    });
+    var memberEmails = inviteEmails.length ? inviteEmails : TEAM.dxTeam.map(function (m) { return normalizeEmail_(m.email); });
+    var memberNames = inviteNames.length ? inviteNames : memberEmails.map(function (e) { return emailToName[e] || e; });
+    if (!memberEmails.length) throw new Error('\u62db\u5f85\u5148\u304c\u9078\u629e\u3055\u308c\u3066\u3044\u307e\u305b\u3093\u3002');
     var bookerName = getViewerName_();
     var attachmentBlob = null;
     var attachmentName = '';
